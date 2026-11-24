@@ -255,15 +255,15 @@ Proposed configurable defaults: 3 total attempts/page, base1s exponential cap30s
 
 ### M9: Complete acceptance and gated live validation
 
-**Files:** Create `tests/e2e/test_mvp.py`, `docs/runbooks/live-validation.md`, `docs/acceptance/mvp.md`; modify `infrastructure/compose.yaml` for complete stack and explicitly labeled fixture/demo profile.
+**Files:** Create `tests/e2e/test_mvp.py`, `docs/runbooks/live-validation.md`, `docs/acceptance/mvp.md`; modify `infrastructure/compose.yaml` for the connected stack and explicitly labeled fixture/demo profile.
 
-**Interfaces:** `uv run pytest -m integration tests/e2e/test_mvp.py -v` exercises real API/worker/collector/DB/Redis against local deterministic upstream fixtures. Fixture transport/base URLs are test-profile configuration, never public test hooks or arbitrary production targets.
+**Interfaces:** `tests/e2e/test_mvp.py` exercises the real API, repository, outbox and worker/orchestrator with deterministic injected providers and a test queue. Existing integration tests cover Redis and collector boundaries. The `demo` Compose profile returns fixed synthetic data and never calls eBay; fixture transports are never public test hooks or arbitrary production targets.
 
-- [ ] Write deterministic full-workflow acceptance cases for durable API→outbox→worker→saved evidence and blocked-history semantics; run `python -m pytest -m integration tests/e2e/test_mvp.py -v`:2 passed. They use local fixture providers, never eBay.
-- [ ] Wire the web UI into Compose and add acceptance and live-gate runbooks. Run default Python suite:222 passed,47 deselected; integration plus e2e:45 passed; UI unit:6 passed; Playwright:8 passed; Next production build:passed; Compose config and production web Docker build:passed; Ruff check passed. Re-run final formatter check before commit.
+- [x] Write deterministic full-workflow acceptance cases for durable API→outbox→worker→saved evidence and blocked-history semantics; run `.venv\Scripts\python.exe -m pytest -m integration tests/e2e/test_mvp.py -v`:2 passed. They use local fixture providers, never eBay.
+- [x] Wire the connected web UI and explicit demo profile into Compose; add acceptance and live-gate runbooks. Default Python suite:222 passed,47 deselected; integration plus e2e:45 passed; UI unit:9 passed; Playwright:9 passed; Next production build:passed; Compose config and production demo image build/smoke:passed; Ruff check and format passed.
 - [ ] Revalidate feasibility in the intended deployed environment and run one low-budget real category→history job with manual evidence audit. **BLOCKED:** the current recorded item probe redirected to eBay sign-in (302, zero bytes); parser and pagination/coverage are not verified; do not submit live collection as a substitute. Resume only after the access basis and endpoint are proven in the intended runtime.
-- [ ] Record actual offline results and explicit live BLOCKED status in `docs/acceptance/mvp.md` and `docs/runbooks/live-validation.md`; fixture/offline results are not represented as live verification.
-- [ ] Commit M9 test/docs/Compose wiring separately as `test: verify end-to-end MVP acceptance`; leave user-local environment/evidence and unrelated local tools untouched.
+- [x] Record actual offline results and explicit live BLOCKED status in `docs/acceptance/mvp.md` and `docs/runbooks/live-validation.md`; fixture/offline results are not represented as live verification.
+- [x] Commit M9 test/docs/Compose wiring separately as `test: verify end-to-end MVP acceptance`; leave user-local environment/evidence and unrelated local tools untouched.
 
 ## Proposed ten-part MVP acceptance checklist
 

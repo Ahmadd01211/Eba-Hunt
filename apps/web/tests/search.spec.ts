@@ -122,3 +122,14 @@ test("keeps evidence table scrollable on a phone and exposes keyboard labels", a
   await page.getByLabel("Category ID").focus();
   await expect(page.getByLabel("Category ID")).toBeFocused();
 });
+
+test("demo profile clearly labels synthetic records and makes no live API dependency", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("DEMO MODE · Sample records only · No live eBay requests")).toBeVisible();
+  await page.getByLabel("Category ID").fill("11450");
+  await page.getByRole("button", { name: "Start search" }).click();
+  await expect(page.getByText("Search complete")).toBeVisible();
+  await expect(page.getByText("Demo collectible figure — partial history example")).toBeVisible();
+  await expect(page.getByText("Demo collectible figure — unavailable history example")).toBeVisible();
+  await expect(page.getByText("Unavailable", { exact: true })).toBeVisible();
+});

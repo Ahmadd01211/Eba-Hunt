@@ -35,3 +35,9 @@ Reports are sanitized JSON in docs/feasibility. No raw HTML is retained by the c
 The committed live pytest cases can be invoked with `-m live tests/live -v`; absence of explicit opt-in skips them, which is not a gate PASS. The history case remains failing until actual parser and coverage proof exists. Default offline success must not be represented as live collection success.
 
 For an eventual GO evaluation, supply independent intended `--target`, `--marketplace`, `--scope` and full `--source-revision` to `tools.feasibility.gates`. Missing context returns NO-GO. Evidence must match that context, have valid aware timestamps within24h (not in the future), reference manually checked artifacts, and establish entitlements, pagination, quantity semantics, timezone and samples in addition to the core capabilities. Do not copy report labels merely to force agreement.
+
+## MVP implementation status
+
+The offline MVP and local UI are implemented. See `docs/acceptance/mvp.md` for the verified feature matrix and exact test commands. To preview synthetic results with no credentials or eBay requests, start `docker compose -f infrastructure/compose.yaml --profile demo up --build -d web-demo` and open `http://127.0.0.1:3001`. The app shows a persistent `DEMO MODE` banner, uses fixed fixture data, and links only to reserved `example.invalid` URLs.
+
+Do not infer live-history readiness from this demo or fixture tests. The latest recorded request for item `327446274870` was redirected to eBay sign-in (`302`, zero bytes); stable transaction parsing and pagination/coverage remain unverified. The production collector token is also not configured in the active local stack. Stop before submitting live collection until the access basis and the intended runtime access gate are independently established. Never work around login, CAPTCHA, rate limits or other access controls.

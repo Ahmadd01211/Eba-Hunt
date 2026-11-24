@@ -18,3 +18,13 @@
 - **Evidence display:** distinguishes verified filter decisions from total-history coverage; partial counts read as a lower bound, unknown history as unavailable, and each window shows date and page counts. Budget truncation and history/parser reasons are visible.
 - **Verification:** six UI component tests; eight mocked Playwright scenarios (form submission, blocked history, invalid range, failed submission preserving results, reload resume, poll stop, responsive widths, keyboard labels/table scroll); Next production build and container image build passed. These tests did not make eBay requests.
 - **Ruling:** removed externally fetched web fonts so the UI and browser suite do not rely on a third-party font request.
+
+## M9 — offline acceptance and full-stack wiring
+
+- **Implementation:** added the web service to the local Compose stack, deterministic API→outbox→worker→saved-result acceptance tests, MVP acceptance matrix, and gated live-validation runbook. Docker context ignores generated dependency/build/test directories.
+- **Verification:** default Python suite 222 passed/47 deselected; integration plus end-to-end suite 45 passed; UI unit suite 9 passed; Playwright suite 9 passed; production Next build and production web image build passed; Compose config validation and Ruff lint/format checks passed.
+- **Live gate:** **BLOCKED**, intentionally. The recorded history probe for `327446274870` ended at eBay sign-in (302, 0 response bytes); history parser identity and pagination/coverage are not verified. The API/collector token is not configured in the active collector, and no live job was submitted during M8/M9.
+- **Ruling:** offline end-to-end acceptance is not live eBay acceptance. No fixture or browser mock changes the live gate. No blocker workaround was attempted.
+- **Demo profile:** added a separate Compose `demo` profile with synthetic category and partial/unavailable results; the UI banner states no live eBay requests are made. The image smoke checked `/`, category discovery, create/read job flow, two fixture results and null history.
+- **Runtime setting check:** first production demo smoke showed the layout had been prerendered with the default environment. Read the bundled Next.js 16 `connection()` guidance and deferred the layout to request time so runtime `HUNT_DEMO_MODE` is honored. The rebuilt image passed the banner/API smoke without eBay access.
+- **Container readiness check:** the next Compose run exposed the standalone server binding to the container hostname while health probes targeted loopback. Set `HOSTNAME=0.0.0.0` for both web services; the demo container now reports healthy and its root/category smoke returns HTTP 200 and the fixture taxonomy.

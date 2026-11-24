@@ -15,5 +15,6 @@ export default defineConfig({
     url: "http://127.0.0.1:3001",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    env: { HUNT_DEMO_MODE: "true", NEXT_TELEMETRY_DISABLED: "1" },
   },
 });
