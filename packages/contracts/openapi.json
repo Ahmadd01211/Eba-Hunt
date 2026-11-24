@@ -1,0 +1,599 @@
+{
+  "components": {
+    "schemas": {
+      "CollectionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "deadline": {
+            "format": "date-time",
+            "title": "Deadline",
+            "type": "string"
+          },
+          "item_id": {
+            "maxLength": 15,
+            "minLength": 9,
+            "pattern": "^[0-9]+$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "max_requests": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Max Requests",
+            "type": "integer"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/SalesWindow"
+            },
+            "minItems": 1,
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "job_id",
+          "item_id",
+          "windows",
+          "window_end",
+          "deadline",
+          "max_requests"
+        ],
+        "title": "CollectionRequest",
+        "type": "object"
+      },
+      "CollectionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "requests_used": {
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Requests Used",
+            "type": "integer"
+          },
+          "stop_reason": {
+            "minLength": 1,
+            "title": "Stop Reason",
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/WindowEvidence"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stop_reason",
+          "requests_used"
+        ],
+        "title": "CollectionResult",
+        "type": "object"
+      },
+      "ConditionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pass",
+              "fail",
+              "unresolved"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "reason"
+        ],
+        "title": "ConditionResult",
+        "type": "object"
+      },
+      "JobView": {
+        "additionalProperties": false,
+        "properties": {
+          "budget_used": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Budget Used",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ListingResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "partial",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "progress"
+        ],
+        "title": "JobView",
+        "type": "object"
+      },
+      "Listing": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "title": "Attributes",
+            "type": "object"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Currency"
+          },
+          "item_id": {
+            "maxLength": 15,
+            "minLength": 9,
+            "pattern": "^[0-9]+$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Price"
+          },
+          "shipping": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Shipping"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "unresolved_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unresolved Fields",
+            "type": "array"
+          },
+          "url": {
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "title",
+          "url"
+        ],
+        "title": "Listing",
+        "type": "object"
+      },
+      "ListingResult": {
+        "additionalProperties": false,
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionResult"
+            },
+            "minItems": 1,
+            "title": "Conditions",
+            "type": "array"
+          },
+          "decision": {
+            "enum": [
+              "verified_match",
+              "rejected",
+              "unverified"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "listing": {
+            "$ref": "#/components/schemas/Listing"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/WindowEvidence"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "listing",
+          "conditions",
+          "decision"
+        ],
+        "title": "ListingResult",
+        "type": "object"
+      },
+      "Progress": {
+        "additionalProperties": false,
+        "properties": {
+          "discovered": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Discovered",
+            "type": "integer"
+          },
+          "evaluated": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Evaluated",
+            "type": "integer"
+          },
+          "matched": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "rejected": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "unverified": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Unverified",
+            "type": "integer"
+          }
+        },
+        "title": "Progress",
+        "type": "object"
+      },
+      "SalesWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "maximum": 90,
+            "minimum": 1,
+            "title": "Days",
+            "type": "integer"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Minimum"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "SalesWindow",
+        "type": "object"
+      },
+      "SearchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_depth": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Candidate Depth",
+            "type": "integer"
+          },
+          "category_id": {
+            "maxLength": 16,
+            "minLength": 1,
+            "pattern": "^[0-9]+$",
+            "title": "Category Id",
+            "type": "string"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "destination_zip": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Destination Zip",
+            "type": "string"
+          },
+          "marketplace": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Z0-9_]+$",
+            "title": "Marketplace",
+            "type": "string"
+          },
+          "max_api_calls": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Max Api Calls",
+            "type": "integer"
+          },
+          "max_price": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Price"
+          },
+          "min_price": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Price"
+          },
+          "sales_windows": {
+            "items": {
+              "$ref": "#/components/schemas/SalesWindow"
+            },
+            "minItems": 1,
+            "title": "Sales Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "marketplace",
+          "category_id",
+          "destination_zip",
+          "candidate_depth",
+          "max_api_calls",
+          "currency",
+          "sales_windows"
+        ],
+        "title": "SearchRequest",
+        "type": "object"
+      },
+      "Transaction": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "maxLength": 15,
+            "minLength": 9,
+            "pattern": "^[0-9]+$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Id"
+          }
+        },
+        "required": [
+          "item_id",
+          "occurred_at",
+          "quantity"
+        ],
+        "title": "Transaction",
+        "type": "object"
+      },
+      "WindowEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "observed_units": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Observed Units"
+          },
+          "page_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Page Refs",
+            "type": "array"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "trustworthy": {
+            "title": "Trustworthy",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "complete",
+          "trustworthy"
+        ],
+        "title": "WindowEvidence",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Hunt shared contracts",
+    "version": "1.0.0",
+    "x-contract-version": 1
+  },
+  "openapi": "3.1.0",
+  "paths": {}
+}

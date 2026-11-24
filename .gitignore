@@ -12,4 +12,5 @@ private/
 /Item Purchase History.html
 node_modules/
 .next/
+*.egg-info/
 

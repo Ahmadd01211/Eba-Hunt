@@ -155,24 +155,25 @@ Each ticket is RED → GREEN → regression → commit. A missing import/tool/da
 - `ConditionResult(name, state: pass|fail|unresolved, reason)`.
 - `ListingResult(listing, conditions, decision: verified_match|rejected|unverified, windows)`.
 - `JobView(id, state, progress, results, budget_used, truncated, reason_codes)`.
-- `CollectionRequest(job_id, item_id, windows, deadline, max_requests)` and `CollectionResult(windows, stop_reason, requests_used)`.
+- `CollectionRequest(job_id, item_id, windows, window_end, deadline, max_requests)` freezes each relative sales window to a UTC end anchor so redelivery reuses the same `[start, end)` interval.
+- `CollectionResult(windows, stop_reason, requests_used)`.
 
-- [ ] Write `test_unknown_units_serialize_null`, `test_invalid_ranges_rejected`, `test_unsupported_window_rejected`, `test_naive_dates_rejected`, `test_decimal_money_roundtrip`, `test_complete_requires_trustworthy_known_units`. Assert null is not 0, min>max/depth<=0/budget<=0 reject, decimals serialize as strings.
-- [ ] Run `uv run pytest tests/contracts/test_models.py -v`; observe behavior RED. Implement schemas version `1` and schema export CLI.
-- [ ] Run targeted/default suites; `uv run python -m hunt_contracts.models --export packages/contracts/openapi.json` must generate stable schema. Later web types derive from this schema.
-- [ ] `git add packages/contracts tests/contracts/test_models.py`; `git commit -m "feat: define truthful research contracts"`.
+- [x] Write contract tests for unknown units as null, invalid ranges/windows, UTC timestamps, exact decimals, trustworthy evidence, decision consistency, persistence-safe integer/identifier values, and stable collection-window anchors.
+- [x] Run targeted contract tests in RED before implementation. Implement version-1 Pydantic schemas and an OpenAPI 3.1 export CLI.
+- [x] Run targeted/default suites; regenerate `packages/contracts/openapi.json` from the contract exporter.
+- [x] M1 is complete as conditional offline development while Phase0 GO remains blocked; no live collection or verified-sales claim is implied.
 
 ### M2: Durable persistence and independent service foundation
 
-**Files:** Create service pyprojects/Dockerfiles, `services/business-api/src/hunt_business/{__init__.py,config.py,db.py,repository.py}`, `services/business-api/alembic.ini`, `services/business-api/migrations/{env.py,versions/0001_jobs_evidence.py}`, `infrastructure/compose.yaml`, `tests/integration/test_repository.py`, `docs/runbooks/local.md`. Extend workspace lock.
+**Files:** Create root `.dockerignore`, service pyprojects/Dockerfiles, `services/business-api/src/hunt_business/{__init__.py,config.py,db.py,models.py,repository.py}`, `services/business-api/alembic.ini`, `services/business-api/migrations/{env.py,versions/0001_jobs_evidence.py,versions/0002_transaction_conflicts.py}`, `infrastructure/compose.yaml`, `tests/integration/test_repository.py`, `tests/unit/test_database_config.py`, `docs/runbooks/local.md`. Extend workspace lock.
 
-**Interfaces:** Async `JobRepository.create(request: SearchRequest, idempotency_key: str) -> JobView`, `claim(job_id: UUID, owner: str, lease_seconds: int) -> bool`, `save_result(job_id, result: ListingResult) -> None`, `transition(job_id, expected_state, next_state) -> bool`, `reserve_api_call(job_id, limit: int) -> bool`. Unique per-job/item results and source transactions; requests atomically charged before network, including failures/retries. Same key/different request is conflict.
+**Interfaces:** Async `JobRepository.create(request: SearchRequest, idempotency_key: str) -> JobView`, `claim(job_id: UUID, owner: unique_claim_token, lease_seconds: int) -> bool`, `save_result(job_id, result: ListingResult, owner) -> None`, `save_transaction(job_id, transaction, owner) -> None`, `record_discovery_progress(job_id, count, owner, ...) -> bool`, `transition(job_id, expected_state, next_state, owner) -> bool`, and `reserve_api_call(job_id, limit, owner) -> bool`. Every running-job write is fenced by the current unexpired claim token. Unique per-job/item results and stable source transactions; contradictory duplicate transaction observations persist a conflict flag, while transactions without a stable source ID are not countable. Requests are atomically charged before network, including failures/retries. Same key/different request is conflict.
 
-- [ ] Write `test_duplicate_create_one_row`, `test_idempotency_payload_conflict`, `test_restart_preserves_evidence`, `test_concurrent_budget_never_exceeded`, `test_expired_lease_reclaim`. Use real PostgreSQL transactions.
-- [ ] Start `docker compose -f infrastructure/compose.yaml up -d postgres redis`; migrate with `uv run alembic -c services/business-api/alembic.ini upgrade head`; run `uv run pytest -m integration tests/integration/test_repository.py -v`. Observe assertions fail after setup works.
-- [ ] Implement atomic repository/schema. Build each service independently using shared contract package, no cross-service source imports. Private network/storage and readiness checks; document configuration and migrations.
-- [ ] Run targeted integration and default suites. Check downgrade/upgrade only against disposable test database, never user data.
-- [ ] Stage only this ticket's listed files plus lock changes; `git commit -m "feat: add durable research foundation"`.
+- [x] Write real-PostgreSQL tests for idempotency, payload conflicts, restart persistence, concurrent budgets/results, expired-lease recovery/fencing, transaction deduplication/conflicts, monotonic progress, and safe integration-database targeting.
+- [x] Start local PostgreSQL and Redis with `docker compose -p huntdev -f infrastructure/compose.yaml up -d postgres redis`; apply migrations and observe repository and URL-safety failures before fixes.
+- [x] Implement durable job/evidence schema and atomic repository operations. Both backend packages build independently from the shared lockfile and use the shared contracts; HTTP runtimes remain in later M5/M7 milestones.
+- [x] Run the integration/default suites, validate Compose and Alembic metadata, and exercise migration downgrade/upgrade only against the dedicated local `hunt_test` database.
+- [x] Stage only M1/M2 implementation files and lock changes; commit the completed local development slice.
 
 ### M3: Bounded discovery and truthful basic filtering
 
