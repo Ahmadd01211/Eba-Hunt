@@ -73,3 +73,61 @@ async def test_item_id_cannot_inject_an_arbitrary_url():
         await run_history_probe(
             "https://example.com", live_opt_in=True, authorization_ref="user-url"
         )
+
+
+@pytest.mark.parametrize(
+    "location,host,path",
+    [
+        (
+            "https://signin.ebay.com/ws/eBayISAPI.dll?SignIn&token=private",
+            "signin.ebay.com",
+            "/ws/eBayISAPI.dll",
+        ),
+        ("/signin?returnUrl=private", "www.ebay.com", "/signin"),
+    ],
+)
+async def test_redirect_diagnostic_keeps_only_safe_destination(location, host, path):
+    requests = []
+
+    def upstream(request):
+        requests.append(request)
+        return httpx.Response(302, headers={"Location": location})
+
+    report = await run_history_probe(
+        "111111111111",
+        live_opt_in=True,
+        authorization_ref="user-url",
+        transport=httpx.MockTransport(upstream),
+    )
+    assert report.get("redirect_destination") == {"scheme": "https", "host": host, "path": path}
+    assert report.get("redirect_kind") == "login_required"
+    assert "private" not in str(report)
+    assert len(requests) == 1
+
+
+async def test_unknown_redirect_path_is_fingerprinted_not_published():
+    report = await run_history_probe(
+        "111111111111",
+        live_opt_in=True,
+        authorization_ref="user-url",
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(
+                302, headers={"Location": "https://user:private@example.com/private-secret"}
+            )
+        ),
+    )
+    assert "private" not in str(report)
+    assert report.get("redirect_destination", {}).get("host") == "example.com"
+    assert "path_sha256" in report["redirect_destination"]
+
+
+async def test_malformed_redirect_is_reported_without_crash():
+    report = await run_history_probe(
+        "111111111111",
+        live_opt_in=True,
+        authorization_ref="user-url",
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(302, headers={"Location": "https://[broken"})
+        ),
+    )
+    assert report.get("redirect_kind") == "malformed_location"

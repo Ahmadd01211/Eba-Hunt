@@ -1,3 +1,13 @@
+# Latest history diagnosis — sign-in required
+
+2026-11-24 06:15 Asia/Karachi: one bounded ordinary request for discovered item287754088192 returned HTTP302 to https://signin.ebay.com/ws/eBayISAPI.dll. The destination was classified from the Location header; it was not followed. Query parameters, cookies and credentials were neither published nor forwarded. This proves that this local unauthenticated attempt is directed to sign-in; it does not prove what a signed-in account can see, whether collection is permitted, or whether pagination/coverage can be established.
+
+Application OAuth discovery remains working according to the prior six-request observation. No history rows or totals were obtained. The next evidence needed is a legitimate signed-in visibility check of the same listing and confirmation of permitted collection scope, followed by authorized manually annotated samples. Do not inject API bearer tokens into website requests or treat a browser login as coverage proof. Phase1 remains gated.
+
+Diagnostic enhancement: four failing behavior tests were observed before implementation, then the full suite passed79 offline tests with2 live cases excluded. Destination reporting strips all query/fragment/userinfo and fingerprints unrecognized paths. No access bypass or automated sign-in was attempted.
+
+---
+
 # Latest result — rotated keys accepted
 
 2026-11-24 06:08 Asia/Karachi: the rotated private credentials successfully minted an Application token. Six total requests returned HTTP200: OAuth, marketplace taxonomy tree, category200 subtree, two category-only search pages and one item-detail request. Four unique candidates were observed; price, shippingOptions, localizedAspects, seller and estimatedAvailabilities were present in the enriched sample. Candidate depth stopped discovery deliberately. This establishes a bounded local API success, not universal field support, verified account quotas or deployment-server compatibility.

@@ -1,8 +1,45 @@
 import re
 from datetime import UTC, datetime
 from hashlib import sha256
+from urllib.parse import urljoin, urlsplit
 
 import httpx
+
+
+def redirect_diagnostic(location: str | None) -> dict:
+    if not location:
+        return {"redirect_kind": "missing_location"}
+    try:
+        parts = urlsplit(urljoin("https://www.ebay.com/bin/purchaseHistory", location))
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return {"redirect_kind": "malformed_location"}
+        host = parts.hostname.lower()
+        destination = {"scheme": parts.scheme, "host": host}
+        known_paths = {
+            "/",
+            "/signin",
+            "/signin/",
+            "/ws/eBayISAPI.dll",
+            "/splashui/captcha",
+            "/bin/purchaseHistory",
+            "/n/error",
+        }
+        if parts.path in known_paths:
+            destination["path"] = parts.path
+        else:
+            destination["path_sha256"] = sha256(parts.path.encode()).hexdigest()
+        kind = "unverified_destination"
+        if host in ("signin.ebay.com", "www.ebay.com") and (
+            host == "signin.ebay.com" or parts.path in ("/signin", "/signin/")
+        ):
+            kind = "login_required"
+        elif host in ("www.ebay.com", "validate.perfdrive.com") and "captcha" in parts.path.lower():
+            kind = "challenge"
+        elif host != "ebay.com" and not host.endswith(".ebay.com"):
+            kind = "external_destination"
+        return {"redirect_kind": kind, "redirect_destination": destination}
+    except ValueError:
+        return {"redirect_kind": "malformed_location"}
 
 
 def classify_history(status: int, content_type: str, body: bytes) -> str:
@@ -79,6 +116,8 @@ async def run_history_probe(
                 headers={"User-Agent": "Hunt-Feasibility/0.1", "Accept-Encoding": "identity"},
             ) as response:
                 body = bytearray()
+                if 300 <= response.status_code < 400:
+                    report.update(redirect_diagnostic(response.headers.get("location")))
                 if response.status_code != 200:
                     report["classification"] = classify_history(response.status_code, "", b"")
                 elif response.headers.get("content-encoding", "identity") != "identity":
