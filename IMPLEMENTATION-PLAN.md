@@ -181,10 +181,12 @@ Each ticket is RED → GREEN → regression → commit. A missing import/tool/da
 
 **Interfaces:** `discover(request: SearchRequest, budget: ApiBudget) -> DiscoveryResult` yields unique listings/truncation/reasons; `ApiBudget.reserve() -> bool` wraps M2 atomic reservation. `prefilter(listing: Listing, request: SearchRequest) -> list[ConditionResult]`. Inclusive item-price bounds, shipping displayed separately; currency mismatch/missing fields unresolved. This price definition is a proposed default, not a recovered prior decision.
 
-- [ ] Write `test_category_only_leaf_discovery`, `test_stops_at_unique_depth_and_budget`, `test_duplicate_leaf_items`, `test_source_cap_does_not_trigger_partition`, `test_missing_price_currency_unresolved`, `test_inclusive_price_bounds`. Assert no request exceeds persisted budget; source truncation is visible.
-- [ ] Run `uv run pytest tests/unit/test_discovery.py tests/unit/test_prefilter.py -v`; observe RED. Implement only evidence-supported API routes/fields from P0-2. Charge OAuth renewal/retries, cache token privately with expiry, reject unsupported enabled filters.
-- [ ] Run targeted/default tests and `uv run pytest -m integration tests/integration/test_discovery_budget.py -v`; concurrent leaves share one atomic budget, no automatic search partitioning.
-- [ ] Stage the three source files and three test files explicitly; `git commit -m "feat: discover bounded category candidates"`.
+- [x] Write category-only leaf, unique-depth/budget, duplicate-item, source-cap, missing-price/currency and inclusive-bound tests. Assert no request exceeds persisted budget; source truncation is visible.
+- [x] Run targeted tests and implement only evidence-supported taxonomy/Browse routes and summary fields. Every OAuth/API attempt reserves from the saved budget; application tokens are cached in memory until near expiry. No retry loop, keyword fallback, or automatic partitioning is added.
+- [x] Run targeted/default suites and the PostgreSQL integration check; simultaneous discovery attempts share one atomic budget.
+- [x] Stage only M3 source/tests plus its package dependency lock and plan/evidence updates; commit `feat: discover bounded category candidates`.
+
+M3 currently covers the Browse API's default fixed-price results. The result records `scope_fixed_price_only`; auction-only listings are not included until their search semantics and product scope are deliberately added. Browse's 10,000-item search ceiling is reported as truncation and never bypassed by partitioning.
 
 ### M4: Preserve parser through adapter and coverage engine
 

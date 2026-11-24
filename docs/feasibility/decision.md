@@ -1,5 +1,11 @@
 # Latest offline milestone — saved history parsed
 
+## Current product and feasibility status — 2026-11-24
+
+**Phase 0 is not complete:** its live-MVP decision remains NO-GO. The saved local history check redirected to sign-in; transaction identity and complete window coverage remain unproven. The prior local Browse check did succeed for six requests, but quota, entitlements, complete pagination and deployment-server compatibility remain unverified.
+
+M1–M3 are complete only as conditional offline product development. M3's synthetic and PostgreSQL tests pass; they do not establish live collector or sold-history behavior. M4 is next in the dependency-ordered roadmap, but its history/coverage work still needs authorized evidence and cannot certify complete sales windows without it.
+
 The user-supplied browser HTML for listing327446274870 now parses202 rows totaling213 raw row units, with no row errors. This was checked against both the original unmodified capture and a sanitized normalized table fixture. The screenshot analytics203 orders/214 units differs; cause remains unverified. See parser-sample-evidence.md and parser-sample-evidence.json.
 
 159 special-offer prices remain unknown;43 rows have explicit USD prices. Rows are not strictly date-sorted. No stable transaction IDs or pagination controls were observed. The parser never certifies these counts as complete totals or trustworthy cross-page lower bounds. Automated server access still redirects to sign-in, so the live-MVP gate remains NO-GO.
@@ -32,6 +38,10 @@ Latest sanitized reports: api-evidence.json and history-evidence.json. No secret
 
 Updated 2026-11-24. Implementation has started; the MVP is not complete.
 
+## Conditional offline product milestones
+
+M1–M3 are implemented as offline development slices while the live feasibility decision remains NO-GO. M3 covers Browse API category-leaf discovery, unique candidate and durable request-budget limits, and basic currency/item-price checks. Its tests use synthetic responses and PostgreSQL integration; no live request was made by M3. Browse's default fixed-price-only search scope and 10,000-result cap are surfaced. This work does not verify history access, sold totals, deployment compatibility, or the full MVP.
+
 ## Implemented
 
 - Fresh Git project on feat/phase0-feasibility, locked local Python environment and offline test harness.
@@ -55,7 +65,8 @@ Evidence: [sanitized API report](api-evidence.json). Each report's source revisi
 | P0-2 API probe tooling | Implemented; live gate BLOCKED | OAuth401 invalid_client; quota/fields/pagination unknown |
 | P0-3 history probe safety | Implemented; live gate BLOCKED | URL supplied by user, but no concrete discovered item or real sample; permission scope/parser/coverage unproven |
 | P0-4 gate evaluator | Implemented; result NO-GO | API and history evidence insufficient |
-| M1–M9 | Not started | Live feasibility prerequisites have not passed |
+| M1–M3 | Complete as conditional offline development | Live feasibility remains NO-GO; M3 uses bounded mock/API contracts and does not establish deployment compatibility or all-listing coverage |
+| M4–M9 | Not started | History coverage, collector, verification, worker, web workflow and end-to-end live acceptance remain gated or dependent |
 
 ## What unblocks the next step
 

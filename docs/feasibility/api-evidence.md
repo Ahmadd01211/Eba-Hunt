@@ -8,6 +8,7 @@ Official references consulted 2026-11-24:
 
 - [Browse overview](https://developer.ebay.com/api-docs/buy/static/api-browse.html): category-based discovery and getItem enrichment overview.
 - [Browse search reference](https://developer.ebay.com/develop/api/buy/browse_api/item_summary/search): application token and search resource. Documentation extraction returned the overview rather than complete method parameter details; exact method limits remain subject to live validation.
+- [Current Browse API OpenAPI specification](https://developer.ebay.com/develop/api/spec/browse_api.json): checked 2026-11-24 for M3. It confirms one `category_ids` value per request, page `limit`/`offset` controls, and a 10,000-item maximum result set. Offset must align to the requested limit. Search defaults to listings that offer `FIXED_PRICE`; the M3 result explicitly records this narrower scope.
 - [Buy category taxonomy](https://developer.ebay.com/api-docs/buy/static/buy-categories.html): default marketplace tree, nested childCategoryTreeNodes and leafCategoryTreeNode structure.
 - [Client credentials grant](https://developer.ebay.com/api-docs/static/oauth-client-credentials-grant.html): application-token grant and matching method scopes. Redirects to the current authorization guide.
 
