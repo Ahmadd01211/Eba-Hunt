@@ -2,15 +2,16 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: hunt_test
+      POSTGRES_DB: hunt
       POSTGRES_USER: hunt
       POSTGRES_PASSWORD: local-dev-only
     ports:
       - "127.0.0.1:54329:5432"
     volumes:
       - hunt-postgres:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hunt -d hunt_test"]
+      test: ["CMD-SHELL", "pg_isready -U hunt -d hunt"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -49,6 +50,71 @@ services:
         condition: service_healthy
     volumes:
       - hunt-history-private:/var/lib/hunt/private
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  business-api:
+    build:
+      context: ..
+      dockerfile: services/business-api/Dockerfile
+    command:
+      - sh
+      - -c
+      - alembic -c /app/services/business-api/alembic.ini upgrade head && uvicorn hunt_business.app:app --host 0.0.0.0 --port 8000
+    environment:
+      HUNT_DATABASE_URL: postgresql+asyncpg://hunt:local-dev-only@postgres:5432/hunt
+      HUNT_REDIS_URL: redis://redis:6379/0
+      HUNT_JOB_DEADLINE_SECONDS: ${HUNT_JOB_DEADLINE_SECONDS:-900}
+      EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}
+      EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
+      EBAY_DESTINATION_ZIP: ${EBAY_DESTINATION_ZIP:-10001}
+      HUNT_COLLECTOR_URL: http://collector:8001
+      HUNT_COLLECTOR_TOKEN: ${HUNT_COLLECTOR_TOKEN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      collector:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    build:
+      context: ..
+      dockerfile: services/business-api/Dockerfile
+    command: ["arq", "hunt_business.worker.WorkerSettings"]
+    environment:
+      HUNT_DATABASE_URL: postgresql+asyncpg://hunt:local-dev-only@postgres:5432/hunt
+      HUNT_REDIS_URL: redis://redis:6379/0
+      HUNT_JOB_LEASE_SECONDS: ${HUNT_JOB_LEASE_SECONDS:-180}
+      HUNT_COLLECTOR_MAX_REQUESTS: ${HUNT_COLLECTOR_MAX_REQUESTS:-3}
+      HUNT_WORKER_HEALTH_PORT: 8010
+      EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}
+      EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
+      HUNT_COLLECTOR_URL: http://collector:8001
+      HUNT_COLLECTOR_TOKEN: ${HUNT_COLLECTOR_TOKEN:-}
+    depends_on:
+      business-api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
 volumes:
   hunt-postgres:

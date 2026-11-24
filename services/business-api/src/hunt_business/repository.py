@@ -2,10 +2,13 @@
 
 import hashlib
 import json
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from hunt_contracts.models import (
     JobView,
+    Listing,
     ListingResult,
     Progress,
     SearchRequest,
@@ -15,7 +18,13 @@ from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hunt_business.models import JobResultRow, JobRow, SourceTransactionRow
+from hunt_business.models import (
+    JobCandidateRow,
+    JobResultRow,
+    JobRow,
+    OutboxRow,
+    SourceTransactionRow,
+)
 
 
 class IdempotencyConflict(ValueError):
@@ -26,14 +35,26 @@ class LeaseLost(ValueError):
     """A job write was attempted without the current active lease token."""
 
 
+@dataclass(frozen=True)
+class JobSnapshot:
+    request: SearchRequest
+    window_end: datetime
+    deadline_at: datetime
+    discovery_complete: bool
+
+
 class JobRepository:
     def __init__(self, database) -> None:
         self.database = database
 
-    async def create(self, request: SearchRequest, idempotency_key: str) -> JobView:
+    async def create(
+        self, request: SearchRequest, idempotency_key: str, *, deadline_seconds: int = 900
+    ) -> JobView:
         key = idempotency_key.strip()
         if not key or len(key) > 200:
             raise ValueError("idempotency_key must contain 1 to 200 characters")
+        if type(deadline_seconds) is not int or not 1 <= deadline_seconds <= 86_400:
+            raise ValueError("deadline_seconds must be between 1 and 86400")
         request_data = request.model_dump(mode="json")
         canonical = json.dumps(request_data, sort_keys=True, separators=(",", ":"))
         request_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -45,6 +66,8 @@ class JobRepository:
                     idempotency_key=key,
                     request_hash=request_hash,
                     request_json=request_data,
+                    window_end=func.now(),
+                    deadline_at=func.now() + text(f"interval '{deadline_seconds} seconds'"),
                 )
                 .on_conflict_do_nothing(index_elements=[JobRow.idempotency_key])
             )
@@ -55,7 +78,151 @@ class JobRepository:
                 raise RuntimeError("job insert did not produce a durable row")
             if row.request_hash != request_hash:
                 raise IdempotencyConflict("idempotency key already belongs to a different request")
+            await session.execute(
+                insert(OutboxRow)
+                .values(job_id=row.id)
+                .on_conflict_do_nothing(index_elements=[OutboxRow.job_id])
+            )
             return await self._to_view(session, row)
+
+    async def snapshot(self, job_id: UUID) -> JobSnapshot | None:
+        async with self.database.session() as session, session.begin():
+            row = await session.get(JobRow, job_id)
+            if row is None:
+                return None
+            return JobSnapshot(
+                request=SearchRequest.model_validate(row.request_json),
+                window_end=row.window_end,
+                deadline_at=row.deadline_at,
+                discovery_complete=row.discovery_complete,
+            )
+
+    async def pending_outbox_count(self) -> int:
+        async with self.database.session() as session, session.begin():
+            return await session.scalar(
+                select(func.count()).select_from(OutboxRow).where(OutboxRow.dispatched_at.is_(None))
+            )
+
+    async def requeue_expired_jobs(self, *, limit: int = 100, cooldown_seconds: int = 60) -> int:
+        """Re-arm durable delivery for jobs whose worker lease expired without resetting work."""
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        if type(cooldown_seconds) is not int or cooldown_seconds < 1:
+            raise ValueError("cooldown_seconds must be positive")
+        async with self.database.session() as session, session.begin():
+            rows = await session.scalars(
+                select(JobRow)
+                .where(
+                    JobRow.state == "running",
+                    JobRow.lease_expires_at < func.now(),
+                    or_(
+                        JobRow.last_recovery_at.is_(None),
+                        JobRow.last_recovery_at
+                        < func.now() - text(f"interval '{cooldown_seconds} seconds'"),
+                    ),
+                )
+                .order_by(JobRow.lease_expires_at)
+                .limit(limit)
+                .with_for_update(skip_locked=True)
+            )
+            count = 0
+            for row in rows:
+                await session.execute(
+                    insert(OutboxRow)
+                    .values(job_id=row.id)
+                    .on_conflict_do_update(
+                        index_elements=[OutboxRow.job_id],
+                        set_={"dispatched_at": None, "last_error": None},
+                    )
+                )
+                row.last_recovery_at = func.now()
+                count += 1
+            return count
+
+    async def discovery_checkpoint(self, job_id: UUID) -> dict | None:
+        async with self.database.session() as session, session.begin():
+            row = await session.get(JobRow, job_id)
+            if row is None or not row.discovery_complete:
+                return None
+            candidates = await session.scalars(
+                select(JobCandidateRow)
+                .where(JobCandidateRow.job_id == job_id)
+                .order_by(JobCandidateRow.discovery_index)
+            )
+            return {
+                "listings": [
+                    Listing.model_validate(candidate.listing_json) for candidate in candidates
+                ],
+                "truncated": row.truncated,
+                "reason_codes": list(row.reason_codes),
+            }
+
+    async def save_discovery_checkpoint(
+        self,
+        job_id: UUID,
+        listings: list[Listing],
+        *,
+        owner: str,
+        truncated: bool,
+        reason_codes: list[str],
+    ) -> bool:
+        async with self.database.session() as session, session.begin():
+            row = await self._lock_active_job(session, job_id, owner)
+            if row is None:
+                return False
+            if row.discovery_complete:
+                return True
+            for index, listing in enumerate(listings):
+                await session.execute(
+                    insert(JobCandidateRow)
+                    .values(
+                        job_id=job_id,
+                        item_id=listing.item_id,
+                        discovery_index=index,
+                        listing_json=listing.model_dump(mode="json"),
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=[JobCandidateRow.job_id, JobCandidateRow.item_id]
+                    )
+                )
+            merged_reasons = list(dict.fromkeys([*row.reason_codes, *reason_codes]))
+            updated = await session.execute(
+                update(JobRow)
+                .where(
+                    JobRow.id == job_id,
+                    JobRow.state == "running",
+                    JobRow.lease_owner == owner,
+                    JobRow.lease_expires_at > func.now(),
+                )
+                .values(
+                    discovery_complete=True,
+                    discovered=func.greatest(JobRow.discovered, len(listings)),
+                    truncated=JobRow.truncated | truncated,
+                    reason_codes=merged_reasons,
+                    updated_at=func.now(),
+                )
+            )
+            return updated.rowcount == 1
+
+    async def record_reason(self, job_id: UUID, reason: str, *, owner: str) -> bool:
+        if not reason or len(reason) > 64:
+            raise ValueError("reason must contain 1 to 64 characters")
+        async with self.database.session() as session, session.begin():
+            row = await self._lock_active_job(session, job_id, owner)
+            if row is None:
+                return False
+            reasons = list(dict.fromkeys([*row.reason_codes, reason]))
+            result = await session.execute(
+                update(JobRow)
+                .where(
+                    JobRow.id == job_id,
+                    JobRow.state == "running",
+                    JobRow.lease_owner == owner,
+                    JobRow.lease_expires_at > func.now(),
+                )
+                .values(reason_codes=reasons, updated_at=func.now())
+            )
+            return result.rowcount == 1
 
     async def get(self, job_id: UUID) -> JobView | None:
         async with self.database.session() as session, session.begin():
@@ -103,10 +270,7 @@ class JobRepository:
             await session.execute(
                 insert(JobResultRow)
                 .values(job_id=job_id, item_id=item_id, result_json=result_data)
-                .on_conflict_do_update(
-                    index_elements=[JobResultRow.job_id, JobResultRow.item_id],
-                    set_={"result_json": result_data, "updated_at": func.now()},
-                )
+                .on_conflict_do_nothing(index_elements=[JobResultRow.job_id, JobResultRow.item_id])
             )
             rows = (
                 await session.scalars(select(JobResultRow).where(JobResultRow.job_id == job_id))
@@ -122,10 +286,10 @@ class JobRepository:
                 )
                 .values(
                     discovered=func.greatest(JobRow.discovered, len(rows)),
-                    evaluated=len(rows),
-                    matched=decisions.count("verified_match"),
-                    rejected=decisions.count("rejected"),
-                    unverified=decisions.count("unverified"),
+                    evaluated=func.greatest(JobRow.evaluated, len(rows)),
+                    matched=func.greatest(JobRow.matched, decisions.count("verified_match")),
+                    rejected=func.greatest(JobRow.rejected, decisions.count("rejected")),
+                    unverified=func.greatest(JobRow.unverified, decisions.count("unverified")),
                     updated_at=func.now(),
                 )
             )
@@ -258,9 +422,23 @@ class JobRepository:
             return updated.rowcount == 1
 
     async def _to_view(self, session: AsyncSession, row: JobRow) -> JobView:
-        result_rows = await session.scalars(
-            select(JobResultRow).where(JobResultRow.job_id == row.id).order_by(JobResultRow.item_id)
+        result_rows = list(
+            await session.scalars(
+                select(JobResultRow)
+                .where(JobResultRow.job_id == row.id)
+                .order_by(JobResultRow.item_id)
+            )
         )
+        order = list(
+            await session.scalars(
+                select(JobCandidateRow.item_id)
+                .where(JobCandidateRow.job_id == row.id)
+                .order_by(JobCandidateRow.discovery_index)
+            )
+        )
+        by_id = {item.item_id: item for item in result_rows}
+        ordered_results = [by_id.pop(item_id) for item_id in order if item_id in by_id]
+        ordered_results.extend(by_id[item_id] for item_id in sorted(by_id))
         return JobView(
             id=row.id,
             state=row.state,
@@ -271,7 +449,7 @@ class JobRepository:
                 rejected=row.rejected,
                 unverified=row.unverified,
             ),
-            results=[ListingResult.model_validate(item.result_json) for item in result_rows],
+            results=[ListingResult.model_validate(item.result_json) for item in ordered_results],
             budget_used=row.budget_used,
             truncated=row.truncated,
             reason_codes=row.reason_codes,

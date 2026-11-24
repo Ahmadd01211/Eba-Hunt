@@ -15,6 +15,7 @@ import redis.asyncio as redis
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from hunt_contracts.models import CollectionRequest, CollectionResult
+from redis.exceptions import RedisError
 
 from .collector import HttpxHistoryFetcher, SystemClock, collect
 from .config import CollectorSettings
@@ -91,6 +92,26 @@ def create_app(token: str | None = None, collector_fn=None) -> FastAPI:
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.collector_fn = collector_fn or _run_collection
+
+    @app.get("/health/live")
+    async def live():
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    async def ready():
+        if len(expected_token) < 32:
+            return JSONResponse(status_code=503, content={"detail": "collector_unconfigured"})
+        if not runtime_enabled:
+            return {"status": "ready"}
+        settings = CollectorSettings.from_env()
+        client = redis.from_url(settings.redis_url, decode_responses=True)
+        try:
+            await client.ping()
+        except (RedisError, OSError):
+            return JSONResponse(status_code=503, content={"detail": "collector_not_ready"})
+        finally:
+            await client.aclose()
+        return {"status": "ready"}
 
     @app.middleware("http")
     async def require_internal_token(request: Request, call_next):

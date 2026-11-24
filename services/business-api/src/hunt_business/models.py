@@ -41,6 +41,10 @@ class JobRow(Base):
     idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     request_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    discovery_complete: Mapped[bool] = mapped_column(nullable=False, server_default=text("false"))
+    last_recovery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     state: Mapped[str] = mapped_column(String(16), nullable=False, server_default="queued")
     discovered: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     evaluated: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
@@ -73,6 +77,31 @@ class JobResultRow(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class JobCandidateRow(Base):
+    __tablename__ = "job_candidates"
+
+    job_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True
+    )
+    item_id: Mapped[str] = mapped_column(String(15), primary_key=True)
+    discovery_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    listing_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+
+class OutboxRow(Base):
+    __tablename__ = "outbox"
+
+    job_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SourceTransactionRow(Base):

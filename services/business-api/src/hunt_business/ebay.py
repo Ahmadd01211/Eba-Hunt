@@ -108,6 +108,15 @@ class EbayClient:
             raise EbayApiError("taxonomy_missing_root")
         return root
 
+    async def category_tree(self, budget, tree_id: str) -> dict[str, Any]:
+        """Return the provider taxonomy tree for the API's category-picker endpoint."""
+        return await self._api_json(
+            budget,
+            "GET",
+            f"/commerce/taxonomy/v1/category_tree/{quote(tree_id, safe='')}",
+            params={},
+        )
+
     async def search_category(self, budget, category_id: str, limit: int, offset: int):
         return await self._api_json(
             budget,
