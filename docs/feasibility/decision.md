@@ -34,3 +34,13 @@ Evidence: [sanitized API report](api-evidence.json). Each report's source revisi
 3. Before calling collection authorized or complete, document permitted collection scope, intended deployment target, manually checked real samples, stable identities, timezone/quantity semantics and defensible pagination/coverage. A supplied URL alone is not proof of every prerequisite.
 
 No workaround, alternate credentials, automated login, proxy rotation or fabricated data was attempted. The next product work begins only after the required evidence passes, or an explicit scope amendment permits a clearly labeled offline demo.
+
+## Review corrections
+
+Independent review found and regression tests corrected process-environment contamination, ignored live-test budgets, chained history calls after terminal API failure, self-declared gate contexts/timestamps, malformed-row evidence loss, mismatched enrichment identity, contradictory pagination, free-form reference exposure and oversized denial classification.
+
+One initial regression test accidentally made an unauthenticated history check using a synthetic fixture item ID and received a redirect. It was not a real-data audit and is excluded from feasibility evidence. Tests now block unmarked real HTTP transport; orchestration tests isolate both upstream transports. No credentials were sent on that history request.
+
+The machine gate now requires independently supplied expected target/marketplace/scope/revision and timestamps within24h, plus explicit entitlement/pagination, quantity/timezone/manual-sample proof. Evidence reports cannot choose their own intended target or certify themselves by matching one another. Human review of the referenced artifacts is still required; boolean flags alone are not evidence.
+
+Final local verification:75 offline tests passed;2 live cases excluded. Ruff and Git whitespace checks passed. Independent review findings were addressed with regression coverage; no minor findings remain deferred. This verifies the Phase0 tools, not eBay access or the end-to-end application.

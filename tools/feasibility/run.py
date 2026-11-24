@@ -7,16 +7,16 @@ import os
 from pathlib import Path
 
 import httpx
-from dotenv import load_dotenv
 
-from tools.feasibility.api_probe import ProbeConfig, run_api_probe
+from tools.feasibility.api_probe import run_api_probe
+from tools.feasibility.config import load_probe_settings, probe_config
 from tools.feasibility.history_probe import run_history_probe
 from tools.feasibility.report import redact_report
 
 
 async def execute(args):
     # Flags are checked in main BEFORE loading .env: .env cannot silently opt in to network.
-    load_dotenv(Path(".env"), override=False)
+    settings = load_probe_settings(Path(".env"), dict(os.environ))
     out = Path("docs/feasibility")
     out.mkdir(parents=True, exist_ok=True)
     process = await asyncio.create_subprocess_exec(
@@ -26,21 +26,10 @@ async def execute(args):
     revision = stdout.decode().strip() or "uncommitted"
     if args.live_api:
         required = ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET")
-        if any(not os.environ.get(name) for name in required):
+        if any(not settings.get(name) for name in required):
             print("Credentials missing; no values printed and no request made")
             return 2
-        config = ProbeConfig(
-            client_id=os.environ["EBAY_CLIENT_ID"],
-            client_secret=os.environ["EBAY_CLIENT_SECRET"],
-            category_id=os.environ.get("EBAY_CATEGORY_ID", "200"),
-            marketplace=os.environ.get("EBAY_MARKETPLACE_ID", "EBAY_US"),
-            destination_zip=os.environ.get("EBAY_DESTINATION_ZIP", "10001"),
-            max_categories=int(os.environ.get("EBAY_MAX_CATEGORIES", "5")),
-            max_pages_per_category=int(os.environ.get("EBAY_MAX_PAGES_PER_CATEGORY", "2")),
-            max_total_calls=int(os.environ.get("EBAY_MAX_TOTAL_CALLS", "12")),
-            page_size=int(os.environ.get("EBAY_PAGE_SIZE", "2")),
-            max_taxonomy_nodes=int(os.environ.get("EBAY_MAX_TAXONOMY_NODES", "10000")),
-        )
+        config = probe_config(settings)
         report = await run_api_probe(config, httpx.AsyncHTTPTransport(retries=0))
         report.update(
             live=True,
@@ -53,6 +42,9 @@ async def execute(args):
         safe = redact_report(report)
         (out / "api-evidence.json").write_text(json.dumps(safe, indent=2), encoding="utf-8")
         print(json.dumps(safe, indent=2))
+        if report["status"] != "observed" or not report["enrichment"]:
+            print("API access check incomplete: no chained history request will be made")
+            return 3
         if args.history_from_discovery:
             for item in report["items"]:
                 legacy = item.get("legacy_item_id")
@@ -74,8 +66,8 @@ async def execute(args):
             target=args.target,
             source_revision=revision,
             current=True,
-            marketplace=os.environ.get("EBAY_MARKETPLACE_ID", "EBAY_US"),
-            scope=f"category{os.environ.get('EBAY_CATEGORY_ID', '200')}:history-unproven",
+            marketplace=settings.get("EBAY_MARKETPLACE_ID", "EBAY_US"),
+            scope=f"category{settings.get('EBAY_CATEGORY_ID', '200')}:history-unproven",
             evidence_refs=["docs/feasibility/history-evidence.json"],
         )
         safe = redact_report(report)

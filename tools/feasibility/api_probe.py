@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
 import httpx
@@ -140,7 +141,9 @@ async def run_api_probe(config: ProbeConfig, transport: httpx.AsyncBaseTransport
                     report["truncated"] = True
                     break
                 node = stack.pop()
-                category = node.get("category", {}).get("categoryId")
+                if not isinstance(node, dict) or not isinstance(node.get("category"), dict):
+                    raise ProbeStopped("taxonomy_invalid_node")
+                category = node["category"].get("categoryId")
                 if not isinstance(category, str) or not category.isdecimal():
                     raise ProbeStopped("taxonomy_invalid_node")
                 if category in visited:
@@ -176,15 +179,24 @@ async def run_api_probe(config: ProbeConfig, transport: httpx.AsyncBaseTransport
                     if not isinstance(rows, list):
                         raise ProbeStopped("invalid_search_rows")
                     for item in rows:
+                        if not isinstance(item, dict):
+                            raise ProbeStopped("invalid_search_row")
                         item_id = item.get("itemId")
                         if not isinstance(item_id, str) or not item_id:
                             raise ProbeStopped("missing_item_identity")
                         if item_id not in items:
                             items[item_id] = {"item_id": item_id, "category_id": category}
+                            report["items"] = list(items.values())
+                            report["discovery"] = True
                         if len(items) >= config.candidate_depth:
                             break
                     report["items"] = list(items.values())
                     report["discovery"] = bool(items)
+                    if not data.get("next"):
+                        total = data.get("total")
+                        if isinstance(total, int) and total > page * config.page_size + len(rows):
+                            report["truncated"] = True
+                            report["reason_codes"].append("pagination_inconsistent")
                     if len(items) >= config.candidate_depth or not data.get("next"):
                         break
                     if page + 1 == config.max_pages_per_category:
@@ -203,6 +215,8 @@ async def run_api_probe(config: ProbeConfig, transport: httpx.AsyncBaseTransport
                     "/buy/browse/v1/item/" + quote(first["item_id"], safe=""),
                     headers=headers,
                 )
+                if detail.get("itemId") != first["item_id"]:
+                    raise ProbeStopped("enrichment_identity_mismatch")
                 report["enrichment"] = True
                 for field_name in (
                     "price",
@@ -212,8 +226,22 @@ async def run_api_probe(config: ProbeConfig, transport: httpx.AsyncBaseTransport
                     "estimatedAvailabilities",
                 ):
                     report["capabilities"][field_name] = (
-                        "observed" if detail.get(field_name) is not None else "not_observed"
+                        "observed" if bool(detail.get(field_name)) else "not_observed"
                     )
+                price = detail.get("price")
+                valid_price = False
+                if isinstance(price, dict) and isinstance(price.get("currency"), str):
+                    try:
+                        amount = Decimal(str(price.get("value", "")))
+                        valid_price = (
+                            amount.is_finite()
+                            and amount >= 0
+                            and len(price["currency"]) == 3
+                            and price["currency"].isalpha()
+                        )
+                    except InvalidOperation:
+                        pass
+                report["capabilities"]["price"] = "observed" if valid_price else "not_observed"
                 legacy = detail.get("legacyItemId")
                 if isinstance(legacy, str) and legacy.isdecimal():
                     first["legacy_item_id"] = legacy

@@ -1,8 +1,22 @@
 from copy import deepcopy
+from datetime import UTC, datetime
 
 import pytest
 
-from tools.feasibility.gates import evaluate_gates
+from tools.feasibility.gates import evaluate_gates as actual_evaluate
+
+
+def evaluate_gates(*reports):
+    return actual_evaluate(
+        *reports,
+        context={
+            "target": "production-server",
+            "marketplace": "EBAY_US",
+            "scope": "category200:30days",
+            "source_revision": "abc123",
+        },
+        now=datetime(2026, 11, 24, 1, tzinfo=UTC),
+    )
 
 
 def evidence():
@@ -18,7 +32,15 @@ def evidence():
     }
     return (
         {**common, "source_ready": True},
-        {**common, "live": True, "discovery": True, "enrichment": True, "quota_verified": True},
+        {
+            **common,
+            "live": True,
+            "discovery": True,
+            "enrichment": True,
+            "quota_verified": True,
+            "entitlements_verified": True,
+            "pagination_verified": True,
+        },
         {
             **common,
             "live": True,
@@ -26,6 +48,9 @@ def evidence():
             "parser_verified": True,
             "stable_identity": True,
             "coverage_proven": True,
+            "quantity_semantics_verified": True,
+            "timezone_verified": True,
+            "manual_samples_verified": True,
         },
     )
 
@@ -71,3 +96,27 @@ def test_go_requires_current_referenced_evidence():
         altered = deepcopy(reports)
         altered[1][field] = bad
         assert evaluate_gates(*altered).state != "go"
+
+
+def test_independent_expected_target_and_revision_required():
+    reports = evidence()
+    assert actual_evaluate(*reports).state == "no_go"
+    for report in reports:
+        report["target"] = "local-windows-access-check"
+    assert evaluate_gates(*reports).state == "no_go"
+
+
+@pytest.mark.parametrize(
+    "index,field",
+    [
+        (1, "entitlements_verified"),
+        (1, "pagination_verified"),
+        (2, "quantity_semantics_verified"),
+        (2, "timezone_verified"),
+        (2, "manual_samples_verified"),
+    ],
+)
+def test_required_audit_proof_cannot_be_omitted(index, field):
+    reports = evidence()
+    del reports[index][field]
+    assert evaluate_gates(*reports).state == "no_go"

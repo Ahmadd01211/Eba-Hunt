@@ -1,5 +1,6 @@
 import re
 from datetime import UTC, datetime
+from hashlib import sha256
 
 import httpx
 
@@ -65,7 +66,7 @@ async def run_history_probe(
     if not live_opt_in or not authorization_ref.strip():
         report["reason_codes"].append("live_opt_in_and_access_reference_required")
         return report
-    report["access_reference"] = authorization_ref
+    report["access_reference"] = "sha256:" + sha256(authorization_ref.encode()).hexdigest()
     # An ordinary access check is permitted by the user's URL. That does not establish
     # a service-wide authorized collection agreement or permit bypassing challenges.
     async with httpx.AsyncClient(transport=transport, timeout=15, follow_redirects=False) as client:
@@ -75,18 +76,26 @@ async def run_history_probe(
                 "GET",
                 "https://www.ebay.com/bin/purchaseHistory",
                 params={"item": item_id},
-                headers={"User-Agent": "Hunt-Feasibility/0.1"},
+                headers={"User-Agent": "Hunt-Feasibility/0.1", "Accept-Encoding": "identity"},
             ) as response:
                 body = bytearray()
-                async for chunk in response.aiter_bytes():
-                    body.extend(chunk)
-                    if len(body) > 2_000_000:
-                        report["classification"] = "response_too_large"
-                        break
+                if response.status_code != 200:
+                    report["classification"] = classify_history(response.status_code, "", b"")
+                elif response.headers.get("content-encoding", "identity") != "identity":
+                    report["classification"] = "unsupported_encoding"
                 else:
-                    report["classification"] = classify_history(
-                        response.status_code, response.headers.get("content-type", ""), bytes(body)
-                    )
+                    async for chunk in response.aiter_bytes(chunk_size=65536):
+                        remaining = 2_000_000 - len(body)
+                        body.extend(chunk[:remaining])
+                        if len(chunk) > remaining:
+                            report["classification"] = "response_too_large"
+                            break
+                    else:
+                        report["classification"] = classify_history(
+                            response.status_code,
+                            response.headers.get("content-type", ""),
+                            bytes(body),
+                        )
                 report["http_status"] = response.status_code
                 report["bytes_read"] = len(body)
         except httpx.HTTPError:
