@@ -1,0 +1,31 @@
+{
+  "status": "blocked",
+  "request_count": 1,
+  "items": [],
+  "reason_codes": [
+    "access_denied"
+  ],
+  "capabilities": {},
+  "category_ids": [],
+  "discovery": false,
+  "enrichment": false,
+  "quota_verified": false,
+  "truncated": true,
+  "marketplace": "EBAY_US",
+  "captured_at": "2026-11-24T00:48:19.678552+00:00",
+  "calls": [
+    {
+      "path": "/identity/v1/oauth2/token",
+      "status": 401
+    }
+  ],
+  "oauth_error": "invalid_client",
+  "live": true,
+  "target": "local-windows-access-check",
+  "source_revision": "c60cd2e76f08d00ec2863e6d288e6ae43fb3b3e0",
+  "scope": "category200:history-unproven",
+  "current": true,
+  "evidence_refs": [
+    "docs/feasibility/api-evidence.json"
+  ]
+}

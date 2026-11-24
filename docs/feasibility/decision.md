@@ -1,0 +1,36 @@
+# Phase 0 decision — NO-GO for live MVP
+
+Updated 2026-11-24. Implementation has started; the MVP is not complete.
+
+## Implemented
+
+- Fresh Git project on feat/phase0-feasibility, locked local Python environment and offline test harness.
+- Recursive secret redaction, bounded category-discovery/enrichment probe, no automatic partitioning, one-shot purchase-history access classification and machine-readable gates.
+- Explicit process opt-ins before loading .env; credentials never copied to reports. No retries on denied access, no challenge bypasses and no zero-sales fallback.
+- CLI/runbook and offline tests. Parser/coverage compatibility is not claimed.
+
+## Actual live observation
+
+Two diagnostic runs each made one OAuth request to https://api.ebay.com/identity/v1/oauth2/token. Both returned HTTP401; the second run additionally recorded the safe error code `invalid_client`. No tokens, response descriptions, credential values or raw HTML were logged. This was a local Windows access check, not deployment-server verification.
+
+Both EBAY_CLIENT_ID and EBAY_CLIENT_SECRET are present. The ID has a production-format hint, but eBay rejected the pair. This does not prove which field is wrong. No taxonomy, search, enrichment or purchase-history request occurred because no application token or item ID was obtained.
+
+Evidence: [sanitized API report](api-evidence.json). Each report's source revision is the committed base; tools were under development during the diagnostic and no release compatibility is claimed.
+
+## Gate status
+
+| Gate/ticket | Status | Reason |
+|---|---|---|
+| P0-1 source/harness | Complete under user amendment | User requested a fresh build; no parser baseline exists |
+| P0-2 API probe tooling | Implemented; live gate BLOCKED | OAuth401 invalid_client; quota/fields/pagination unknown |
+| P0-3 history probe safety | Implemented; live gate BLOCKED | URL supplied by user, but no concrete discovered item or real sample; permission scope/parser/coverage unproven |
+| P0-4 gate evaluator | Implemented; result NO-GO | API and history evidence insufficient |
+| M1–M9 | Not started | Live feasibility prerequisites have not passed |
+
+## What unblocks the next step
+
+1. In the private D:/hunt/.env, set a matching active **Production App ID (Client ID)** and **Cert ID (Client Secret)** from the same eBay keyset. Do not paste keys into chat. Retry using the runbook.
+2. A valid live item ID permits a single ordinary check of the user-supplied purchaseHistory URL. If credentials are still blocked, a concrete item ID can independently unblock that access check. Stop on login/challenge/denial.
+3. Before calling collection authorized or complete, document permitted collection scope, intended deployment target, manually checked real samples, stable identities, timezone/quantity semantics and defensible pagination/coverage. A supplied URL alone is not proof of every prerequisite.
+
+No workaround, alternate credentials, automated login, proxy rotation or fabricated data was attempted. The next product work begins only after the required evidence passes, or an explicit scope amendment permits a clearly labeled offline demo.

@@ -6,14 +6,27 @@ from tools.feasibility.gates import evaluate_gates
 
 
 def evidence():
-    common = {"status": "pass", "target": "production-server", "marketplace": "EBAY_US",
-              "scope": "category200:30days", "source_revision": "abc123", "current": True,
-              "captured_at": "2026-11-24T00:00:00Z", "evidence_refs": ["manual-audit-01"]}
+    common = {
+        "status": "pass",
+        "target": "production-server",
+        "marketplace": "EBAY_US",
+        "scope": "category200:30days",
+        "source_revision": "abc123",
+        "current": True,
+        "captured_at": "2026-11-24T00:00:00Z",
+        "evidence_refs": ["manual-audit-01"],
+    }
     return (
         {**common, "source_ready": True},
         {**common, "live": True, "discovery": True, "enrichment": True, "quota_verified": True},
-        {**common, "live": True, "authorized": True, "parser_verified": True,
-         "stable_identity": True, "coverage_proven": True},
+        {
+            **common,
+            "live": True,
+            "authorized": True,
+            "parser_verified": True,
+            "stable_identity": True,
+            "coverage_proven": True,
+        },
     )
 
 

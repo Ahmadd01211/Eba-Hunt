@@ -18,6 +18,8 @@ The selected approach is a working end-to-end MVP followed by expansion. Full-ba
 
 ## Repository observation and planning choices
 
+Implementation amendment (2026-11-24): the user confirmed deletion of the previous parser and explicitly requested a fresh build. Source recovery is therefore superseded; build a new parser test-first only when authorized real samples establish the schema. All live access and coverage gates still apply.
+
 D:/hunt on 2026-11-24 contains only .env (162 bytes) and .env.example (574 bytes), with no .git, parser, package manifest or tests. Credentials were not read. The example proposes category 200, ZIP 10001, discovery mode, 5 categories, 2 pages/category, 12 total calls, page size 2, and 10000 taxonomy nodes. These are probe defaults, not proof of API support or approved production limits.
 
 Python 3.12.10, Node 24.15.0 and Git 2.51.0 are available locally; package dependencies and Docker were not verified. Exact new module names, queue library, schemas, timeout defaults and evidence requirements in the plan are implementation proposals. Existing parser recovery overrides the proposed parser location: adapt it without replacing its source or fixtures. Missing parser source and unknown access authorization are explicit implementation gates.

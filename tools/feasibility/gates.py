@@ -1,6 +1,6 @@
-from dataclasses import dataclass
 import argparse
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -59,4 +59,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
