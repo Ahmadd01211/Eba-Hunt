@@ -72,6 +72,8 @@ async def test_concurrent_discovery_shares_atomic_persisted_budget(repository: J
                 200,
                 json={
                     "total": 1,
+                    "limit": int(req.url.params["limit"]),
+                    "offset": int(req.url.params["offset"]),
                     "itemSummaries": [
                         {
                             "legacyItemId": "123456789012",

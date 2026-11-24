@@ -40,7 +40,7 @@ Updated 2026-11-24. Implementation has started; the MVP is not complete.
 
 ## Conditional offline product milestones
 
-M1–M3 are implemented as offline development slices while the live feasibility decision remains NO-GO. M3 covers Browse API category-leaf discovery, unique candidate and durable request-budget limits, and basic currency/item-price checks. Its tests use synthetic responses and PostgreSQL integration; no live request was made by M3. Browse's default fixed-price-only search scope and 10,000-result cap are surfaced. This work does not verify history access, sold totals, deployment compatibility, or the full MVP.
+M1–M3 are implemented as offline development slices while the live feasibility decision remains NO-GO. M3 covers Browse API category-leaf discovery, unique candidate and durable request-budget limits, currency/item-price checks, and separate unambiguous shipping estimates. Its tests use synthetic responses and PostgreSQL integration; no live request was made by M3. Browse's default fixed-price-only search scope and 10,000-result cap are surfaced. This work does not verify history access, sold totals, deployment compatibility, or the full MVP.
 
 ## Implemented
 

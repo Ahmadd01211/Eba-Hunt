@@ -186,7 +186,7 @@ Each ticket is RED → GREEN → regression → commit. A missing import/tool/da
 - [x] Run targeted/default suites and the PostgreSQL integration check; simultaneous discovery attempts share one atomic budget.
 - [x] Stage only M3 source/tests plus its package dependency lock and plan/evidence updates; commit `feat: discover bounded category candidates`.
 
-M3 currently covers the Browse API's default fixed-price results. The result records `scope_fixed_price_only`; auction-only listings are not included until their search semantics and product scope are deliberately added. Browse's 10,000-item search ceiling is reported as truncation and never bypassed by partitioning.
+M3 currently covers the Browse API's default fixed-price results. The result records `scope_fixed_price_only`; auction-only listings are not included until their search semantics and product scope are deliberately added. Pagination follows validated `next` links instead of estimating exhaustion from `total`; REST/legacy listing identities must agree, and variation-specific price evidence remains unresolved at parent-listing level. Shipping is preserved separately only when the available option cost is unambiguous and in the listing currency. Browse's 10,000-item search ceiling is reported as truncation and never bypassed by partitioning.
 
 ### M4: Preserve parser through adapter and coverage engine
 
