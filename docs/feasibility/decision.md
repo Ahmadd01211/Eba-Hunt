@@ -44,3 +44,7 @@ One initial regression test accidentally made an unauthenticated history check u
 The machine gate now requires independently supplied expected target/marketplace/scope/revision and timestamps within24h, plus explicit entitlement/pagination, quantity/timezone/manual-sample proof. Evidence reports cannot choose their own intended target or certify themselves by matching one another. Human review of the referenced artifacts is still required; boolean flags alone are not evidence.
 
 Final local verification:75 offline tests passed;2 live cases excluded. Ruff and Git whitespace checks passed. Independent review findings were addressed with regression coverage; no minor findings remain deferred. This verifies the Phase0 tools, not eBay access or the end-to-end application.
+
+## Retest after notification-setting change
+
+At 2026-11-24 06:02 Asia/Karachi, one additional local token request returned HTTP401 invalid_client. No chained discovery or history requests occurred. The screenshot shows the no-persistence exemption selected, but submission/acceptance is not established from the image. Hunt plans to persist eBay listings/evidence, so that declaration must not be assumed compatible with the product; use the actual notification integration unless a truthful exemption is established.

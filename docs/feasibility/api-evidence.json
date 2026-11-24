@@ -12,7 +12,7 @@
   "quota_verified": false,
   "truncated": true,
   "marketplace": "EBAY_US",
-  "captured_at": "2026-11-24T00:48:19.678552+00:00",
+  "captured_at": "2026-11-24T01:02:24.526683+00:00",
   "calls": [
     {
       "path": "/identity/v1/oauth2/token",
@@ -22,7 +22,7 @@
   "oauth_error": "invalid_client",
   "live": true,
   "target": "local-windows-access-check",
-  "source_revision": "c60cd2e76f08d00ec2863e6d288e6ae43fb3b3e0",
+  "source_revision": "18ab2a95f64ba2ecf028ff7bff72cc836258469c",
   "scope": "category200:history-unproven",
   "current": true,
   "evidence_refs": [
