@@ -247,11 +247,11 @@ Proposed configurable defaults: 3 total attempts/page, base1s exponential cap30s
 
 **Interfaces:** `createSearch(input: SearchRequest, key: string): Promise<JobView>`, `getSearch(id: string): Promise<JobView>`. Generate types from M1 schema using a locked generator command in `npm run generate:types`; no handwritten divergent schemas. Basic fields: supported marketplace/category, ZIP, candidate depth/budget, currency/inclusive item-price bounds, supported sales window/min/max. Poll2s while active, stop on terminal/unmount, retain job ID for reload.
 
-- [ ] Write `renders_partial_as_at_least`, `renders_null_as_unavailable`, `separates_filter_and_total_verification`, `shows_coverage_reasons`. Partial27/min20 shows “Verified match” plus “At least 27 observed — incomplete total”, never “27 total”. Unknown count displays “Unavailable”, never0; display date/page coverage and truncation.
-- [ ] Configure test tooling, then run `npm --prefix apps/web run test -- --run`; observe behavior RED. Implement form/progress/results with keyboard labels, grouped verified/rejected/unverified and evidence details. Use same-origin proxy or explicit limited business-API CORS; internal collector secrets never enter browser bundle.
-- [ ] Write browser tests for form→job→results, blocked history→unverified, invalid ranges, network error preserving existing results, reload resume and terminal polling stop. Run `npm --prefix apps/web run test:e2e`; observe RED before implementing each behavior.
-- [ ] Run UI suites and `npm --prefix apps/web run build`; expect pass. Manually verify390px/1440px layouts, keyboard access and readable table overflow.
-- [ ] `git add apps/web`; `git commit -m "feat: add Hunt research interface"`.
+- [x] Write `renders_partial_as_at_least`, `renders_null_as_unavailable`, `separates_filter_and_total_verification`, `shows_coverage_reasons`; observe expected RED against initial component stubs, then make the evidence labels truthful. Partial 27/minimum 20 reads as a verified filter match plus an incomplete lower bound, never a total. Unknown count displays “Unavailable”, never zero; date/page coverage and budget truncation are shown.
+- [x] Configure locked UI test tooling and run `npm --prefix apps/web run test -- --run`; expected RED was observed before implementation. The form/progress/results use accessible labels, grouped verified/rejected/unverified results and a same-origin proxy; private collector credentials remain server-side.
+- [x] Write and run browser tests for form→job→results, blocked history→unverified, invalid ranges, network error preserving prior results, reload resume, terminal polling stop, 390/1440 viewport overflow, keyboard labels and narrow-screen evidence-table scrolling. The browser suite uses mocked API responses and performs no eBay requests.
+- [x] Run UI component tests:6 passed; Playwright:8 passed; `npm --prefix apps/web run build`:passed. Manual viewport spot-check was not separate from Playwright; responsive widths, table overflow and keyboard focus were automated.
+- [x] Build the production UI image successfully. Stage only M8 UI and plan files; commit `feat: add Hunt research interface`.
 
 ### M9: Complete acceptance and gated live validation
 
@@ -259,11 +259,11 @@ Proposed configurable defaults: 3 total attempts/page, base1s exponential cap30s
 
 **Interfaces:** `uv run pytest -m integration tests/e2e/test_mvp.py -v` exercises real API/worker/collector/DB/Redis against local deterministic upstream fixtures. Fixture transport/base URLs are test-profile configuration, never public test hooks or arbitrary production targets.
 
-- [ ] Write failing full-workflow cases for the ten acceptance items below; run exact command above and identify missing behavior, not infrastructure setup errors.
-- [ ] Complete minimum wiring. Run `uv run pytest`, `uv run pytest -m integration tests/integration tests/e2e -v`, `npm --prefix apps/web run test -- --run`, `npm --prefix apps/web run test:e2e`, `npm --prefix apps/web run build`, `docker compose -f infrastructure/compose.yaml config --quiet`; require all pass. Broaden/repeat only for new changes or unresolved failures.
-- [ ] Revalidate feasibility in intended deployed environment. With explicit live flags/permission run `uv run pytest -m live tests/live -v`; perform one low-budget real category job through web and manually audit evidence, plus known partial/unavailable behavior. Respect measured quotas; skipped/synthetic/local-only results cannot satisfy live acceptance.
-- [ ] Record actual versions/revision/time/scope, sanitized request IDs, results and PASS/BLOCKED per item. If access regresses reopen feasibility and label offline MVP only, never live verified collection.
-- [ ] `git add tests/e2e/test_mvp.py docs/runbooks/live-validation.md docs/acceptance/mvp.md infrastructure/compose.yaml`; `git commit -m "test: verify end-to-end MVP acceptance"`.
+- [ ] Write deterministic full-workflow acceptance cases for durable API→outbox→worker→saved evidence and blocked-history semantics; run `python -m pytest -m integration tests/e2e/test_mvp.py -v`:2 passed. They use local fixture providers, never eBay.
+- [ ] Wire the web UI into Compose and add acceptance and live-gate runbooks. Run default Python suite:222 passed,47 deselected; integration plus e2e:45 passed; UI unit:6 passed; Playwright:8 passed; Next production build:passed; Compose config and production web Docker build:passed; Ruff check passed. Re-run final formatter check before commit.
+- [ ] Revalidate feasibility in the intended deployed environment and run one low-budget real category→history job with manual evidence audit. **BLOCKED:** the current recorded item probe redirected to eBay sign-in (302, zero bytes); parser and pagination/coverage are not verified; do not submit live collection as a substitute. Resume only after the access basis and endpoint are proven in the intended runtime.
+- [ ] Record actual offline results and explicit live BLOCKED status in `docs/acceptance/mvp.md` and `docs/runbooks/live-validation.md`; fixture/offline results are not represented as live verification.
+- [ ] Commit M9 test/docs/Compose wiring separately as `test: verify end-to-end MVP acceptance`; leave user-local environment/evidence and unrelated local tools untouched.
 
 ## Proposed ten-part MVP acceptance checklist
 
