@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from decimal import Decimal
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -87,16 +88,23 @@ class BrowseFixture:
             category = request.url.params["category_ids"]
             offset = int(request.url.params["offset"])
             limit = int(request.url.params["limit"])
+            delivery_filter = request.url.params["filter"]
             if self.source_cap:
                 ids = [str(100_000_000_000 + offset + i) for i in range(200)]
                 total = 10_001
                 next_link = (
-                    _next_link(category, limit, offset + limit) if offset + limit < 10_000 else None
+                    _next_link(category, limit, offset + limit, delivery_filter)
+                    if offset + limit < 10_000
+                    else None
                 )
             elif self.continuation and (category == "101" or self.single_leaf):
                 ids = ["111111111111", "222222222222"] if offset == 0 else ["333333333333"]
                 total = 1  # Deliberately approximate and too small on the first page.
-                next_link = _next_link(category, limit, offset + limit) if offset == 0 else None
+                next_link = (
+                    _next_link(category, limit, offset + limit, delivery_filter)
+                    if offset == 0
+                    else None
+                )
             elif self.approximate_total is not None:
                 ids = ["111111111111"]
                 total = self.approximate_total
@@ -124,8 +132,11 @@ class BrowseFixture:
                 body["next"] = (
                     "https://malicious.example/not-the-browse-api"
                     if self.unsafe_next
-                    else next_link.replace(
-                        "deliveryPostalCode%3A10001", "deliveryPostalCode%3A99999"
+                    else _next_link(
+                        category,
+                        limit,
+                        offset + limit,
+                        "deliveryCountry:ZZ,deliveryPostalCode:99999",
                     )
                     if self.wrong_next_filter
                     else next_link
@@ -134,11 +145,11 @@ class BrowseFixture:
         return httpx.Response(404)
 
 
-def _next_link(category: str, limit: int, offset: int) -> str:
+def _next_link(category: str, limit: int, offset: int, delivery_filter: str) -> str:
     return (
         "https://api.ebay.com/buy/browse/v1/item_summary/search"
         f"?category_ids={category}&limit={limit}&offset={offset}"
-        "&filter=deliveryCountry%3AUS%2CdeliveryPostalCode%3A10001"
+        f"&filter={quote(delivery_filter, safe='')}"
     )
 
 
@@ -293,10 +304,16 @@ async def test_duplicate_leaf_items_count_once():
 
 
 @pytest.mark.asyncio
-async def test_next_link_not_approximate_total_controls_pagination():
+@pytest.mark.parametrize(
+    "marketplace,postal_code",
+    [("EBAY_US", "10001"), ("EBAY_GB", "SW1A 1AA"), ("EBAY_CA", "M5V 3L9"), ("EBAY_AU", "2000")],
+)
+async def test_next_link_not_approximate_total_controls_pagination(marketplace, postal_code):
     upstream = BrowseFixture(continuation=True)
-    async with client(upstream) as ebay:
-        result = await discover(request(), Budget(30), ebay)
+    async with client(upstream, marketplace=marketplace, destination_zip=postal_code) as ebay:
+        result = await discover(
+            request(marketplace=marketplace, destination_zip=postal_code), Budget(30), ebay
+        )
 
     searches = [req for req in upstream.requests if req.url.path.endswith("/search")]
     category_101 = [req for req in searches if req.url.params["category_ids"] == "101"]

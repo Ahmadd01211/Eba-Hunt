@@ -288,6 +288,8 @@ This operationalizes approved direction; it is not the missing original checklis
 
 **Status:** Implemented as a local/offline feature slice on 2026-11-24. Sorting is client-side over the returned results and does not make live sales evidence more complete. Delivery location is applied through the eBay Browse API's explicit delivery-country and postal-code filters for the four currently supported marketplaces; it does not prove that eBay returns a complete or geographically exhaustive result set.
 
+**Upstream reference:** eBay documents `deliveryCountry` as the required delivery-location filter, `deliveryPostalCode` as its optional companion, and recommends `X-EBAY-C-ENDUSERCTX` contextual location for delivery/shipping accuracy ([Browse search](https://developer.ebay.com/develop/api/buy/browse_api/item/search), [field filters](https://developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html)). This implementation uses both filters and the contextual header; live entitlements and returned results are still unverified.
+
 **Files:** `apps/web/src/components/ResultTable.tsx`, its unit test and Playwright flow; `apps/web/src/app/globals.css`; `services/business-api/src/hunt_business/ebay.py`, `discovery.py`; `packages/contracts/src/hunt_contracts/models.py` and generated `openapi.json`; `apps/web/src/lib/api-types.generated.ts`; `apps/web/src/components/SearchForm.tsx` and its test; `tests/unit/test_discovery.py`; `tests/contracts/test_models.py`.
 
 - [x] Add failing UI tests for discovery-order default, ascending price with stable ties/unknown last, and descending trustworthy observed-sales lower bounds with untrusted values last. Keep existing decision groups and incomplete-evidence labels intact.
