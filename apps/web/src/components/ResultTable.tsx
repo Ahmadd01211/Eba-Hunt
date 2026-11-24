@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import type { ListingResult } from "@/lib/api-types";
 
 type Props = { results: ListingResult[] };
@@ -22,6 +25,35 @@ function evidenceLabel(result: ListingResult) {
   return { primary: `At least ${window.observed_units} observed · incomplete total`, detail: "Incomplete total" };
 }
 
+type SortMode = "discovery" | "price-ascending" | "price-descending" | "sales-descending";
+
+function sortGroup(results: ListingResult[], mode: SortMode) {
+  if (mode === "discovery") return results;
+  return results
+    .map((result, index) => ({ result, index }))
+    .sort((left, right) => {
+      const value = (result: ListingResult) => {
+        if (mode === "sales-descending") {
+          const window = result.windows?.[0];
+          return window?.trustworthy && window.observed_units != null ? window.observed_units : null;
+        }
+        const price = result.listing.price;
+        if (typeof price === "number") return Number.isFinite(price) ? price : null;
+        if (typeof price !== "string" || price.trim() === "") return null;
+        const parsed = Number(price);
+        return Number.isFinite(parsed) ? parsed : null;
+      };
+      const leftValue = value(left.result);
+      const rightValue = value(right.result);
+      if (leftValue == null && rightValue == null) return left.index - right.index;
+      if (leftValue == null) return 1;
+      if (rightValue == null) return -1;
+      const order = mode === "price-descending" || mode === "sales-descending" ? rightValue - leftValue : leftValue - rightValue;
+      return order || left.index - right.index;
+    })
+    .map(({ result }) => result);
+}
+
 function ResultGroup({ title, results }: Props & { title: string }) {
   if (!results.length) return null;
   return <section className="result-group"><h3>{title}<span>{results.length}</span></h3><div className="table-scroll"><table><thead><tr><th scope="col">Product</th><th scope="col">Filter decision</th><th scope="col">Sales total coverage</th><th scope="col">Price</th><th scope="col">Evidence notes</th></tr></thead><tbody>{results.map((result) => {
@@ -36,11 +68,20 @@ function ResultGroup({ title, results }: Props & { title: string }) {
 }
 
 export function ResultTable({ results }: Props) {
+  const [sortMode, setSortMode] = useState<SortMode>("discovery");
   const groups = [
     { title: "Verified matches", items: results.filter((result) => result.decision === "verified_match") },
     { title: "Needs review", items: results.filter((result) => result.decision === "unverified") },
     { title: "Does not match", items: results.filter((result) => result.decision === "rejected") },
   ];
   if (!results.length) return <div className="empty-results"><span aria-hidden="true">⌕</span><h3>No product results yet</h3><p>Start a search to see products and their sales evidence here.</p></div>;
-  return <div className="results-list">{groups.map((group) => <ResultGroup key={group.title} title={group.title} results={group.items} />)}</div>;
+  return <div className="results-list">
+    <div className="results-sort"><label htmlFor="results-sort">Sort results</label><select id="results-sort" value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)}>
+      <option value="discovery">Recommended · discovery order</option>
+      <option value="price-ascending">Price · low to high</option>
+      <option value="price-descending">Price · high to low</option>
+      <option value="sales-descending">Observed sales · high to low</option>
+    </select></div>
+    {groups.map((group) => <ResultGroup key={group.title} title={group.title} results={sortGroup(group.items, sortMode)} />)}
+  </div>;
 }

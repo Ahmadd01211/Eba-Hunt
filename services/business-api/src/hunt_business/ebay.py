@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Callable
 from typing import Any, Self
 from urllib.parse import quote
 
 import httpx
+
+BROWSE_MARKETPLACE_COUNTRIES = {"EBAY_US": "US", "EBAY_GB": "GB", "EBAY_CA": "CA", "EBAY_AU": "AU"}
+
+
+def browse_marketplace_country(marketplace: str) -> str:
+    country = BROWSE_MARKETPLACE_COUNTRIES.get(marketplace)
+    if country is None:
+        raise EbayApiError("unsupported_marketplace")
+    return country
 
 
 class ApiBudgetExhausted(RuntimeError):
@@ -21,6 +31,13 @@ class EbayApiError(RuntimeError):
     def __init__(self, reason_code: str):
         self.reason_code = reason_code
         super().__init__(reason_code)
+
+
+def browse_delivery_filter(marketplace: str, destination_zip: str) -> str:
+    country = browse_marketplace_country(marketplace)
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9 -]{0,18}[A-Za-z0-9])?", destination_zip):
+        raise EbayApiError("invalid_destination_postal_code")
+    return f"deliveryCountry:{country},deliveryPostalCode:{destination_zip}"
 
 
 class ApiBudget:
@@ -118,11 +135,17 @@ class EbayClient:
         )
 
     async def search_category(self, budget, category_id: str, limit: int, offset: int):
+        delivery_filter = browse_delivery_filter(self.marketplace, self.destination_zip)
         return await self._api_json(
             budget,
             "GET",
             "/buy/browse/v1/item_summary/search",
-            params={"category_ids": category_id, "limit": limit, "offset": offset},
+            params={
+                "category_ids": category_id,
+                "limit": limit,
+                "offset": offset,
+                "filter": delivery_filter,
+            },
         )
 
     async def _api_json(
@@ -143,9 +166,10 @@ class EbayClient:
                 "Authorization": f"Bearer {token}",
                 "X-EBAY-C-MARKETPLACE-ID": self.marketplace,
             }
-            if self.marketplace == "EBAY_US":
+            country = BROWSE_MARKETPLACE_COUNTRIES.get(self.marketplace)
+            if country is not None:
                 headers["X-EBAY-C-ENDUSERCTX"] = "contextualLocation=" + quote(
-                    f"country=US,zip={self.destination_zip}", safe=""
+                    f"country={country},zip={self.destination_zip}", safe=""
                 )
         if not await budget.reserve():
             raise ApiBudgetExhausted("api_budget_exhausted")

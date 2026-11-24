@@ -43,7 +43,11 @@ class SalesWindow(ContractModel):
 class SearchRequest(ContractModel):
     marketplace: str = Field(min_length=1, max_length=32, pattern=r"^[A-Z0-9_]+$")
     category_id: str = Field(min_length=1, max_length=16, pattern=r"^[0-9]+$")
-    destination_zip: str = Field(min_length=1, max_length=20)
+    destination_zip: str = Field(
+        min_length=1,
+        max_length=20,
+        pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9 -]{0,18}[A-Za-z0-9])?$",
+    )
     candidate_depth: int = Field(strict=True, ge=1, le=2_147_483_647)
     max_api_calls: int = Field(strict=True, ge=1, le=2_147_483_647)
     currency: str = Field(pattern=r"^[A-Z]{3}$")

@@ -49,6 +49,30 @@ test("keeps blocked history unverified and unavailable, never zero", async ({ pa
   await expect(page.getByText("History access blocked")).toBeVisible();
 });
 
+test("sorts displayed results by trustworthy observed sales lower bounds", async ({ page }) => {
+  await setup(page);
+  await page.addInitScript(({ key, savedId }) => localStorage.setItem(key, savedId), { key: "hunt.last-search-id", savedId: id });
+  const higherDemand = {
+    ...listing,
+    listing: { ...listing.listing, item_id: "222222222222", title: "Higher demand", url: "https://www.ebay.com/itm/222222222222", price: "30.00" },
+    windows: [{ ...listing.windows[0], observed_units: 50 }],
+  };
+  const untrusted = {
+    ...listing,
+    listing: { ...listing.listing, item_id: "333333333333", title: "Untrusted demand", url: "https://www.ebay.com/itm/333333333333", price: null },
+    windows: [{ ...listing.windows[0], observed_units: 999, trustworthy: false }],
+  };
+  await page.route(`**/api/searches/${id}`, (route) => route.fulfill({ json: job("completed", [listing, higherDemand, untrusted]) }));
+  await page.goto("/");
+  const table = page.getByRole("table");
+  await expect(table.getByRole("link").nth(0)).toHaveText("Vintage collectible figure");
+  await page.getByLabel("Sort results").selectOption("sales-descending");
+  await expect(table.getByRole("link").nth(0)).toHaveText("Higher demand");
+  await expect(table.getByRole("link").nth(1)).toHaveText("Vintage collectible figure");
+  await expect(table.getByRole("link").nth(2)).toHaveText("Untrusted demand");
+  await expect(page.getByText("At least 50 observed · incomplete total")).toBeVisible();
+});
+
 test("blocks inverted numeric ranges before sending", async ({ page }) => {
   await setup(page);
   let submitted = false;

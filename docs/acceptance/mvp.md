@@ -26,11 +26,11 @@ For the connected local stack, open `http://127.0.0.1:3000`. Add a category ID a
 | Capability | Status | Evidence |
 |---|---|---|
 | Shared contract and generated web types | PASS offline | `packages/contracts/openapi.json`, `npm run generate:types`, unit/build checks |
-| Browse API discovery and bounded budgets | PASS in fixtures; live quota behavior unverified | `tests/integration/test_search_workflow.py`, discovery tests |
+| Browse API discovery, bounded budgets and delivery postal filters | PASS in fixtures; live quota behavior unverified | `tests/integration/test_search_workflow.py`, discovery tests; four marketplace delivery-filter fixtures |
 | Durable job creation, idempotency and recovery | PASS offline/integration | API, outbox, recovery and queue tests |
 | Filter decisions preserve unresolved data | PASS offline | verification and workflow tests |
 | History parser, retries and evidence coverage | PASS against fixtures only | collector/parser/retry tests |
-| UI form, progress, truthful partial/unavailable results and reload | PASS with deterministic mocks | 9 Playwright scenarios in `apps/web/tests/search.spec.ts` |
+| UI form, progress, truthful partial/unavailable results, reload and local sorting | PASS with deterministic mocks | 10 Playwright scenarios and 14 component tests in `apps/web` |
 | One-command UI walkthrough without credentials | PASS as explicit demo profile | `docker compose --profile demo up web-demo`; synthetic fixtures carry an on-screen demo banner |
 | Real category-to-history collection | BLOCKED | Phase 0 evidence does not establish authorized, stable history access or pagination |
 | Production readiness for unattended scraping | NOT VERIFIED | Requires resolved Phase 0 gate and a low-budget intended-environment acceptance |

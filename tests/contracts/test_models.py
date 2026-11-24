@@ -69,6 +69,22 @@ def test_sales_window_outside_supported_90_day_schema_is_rejected():
         SalesWindow(days=91)
 
 
+@pytest.mark.parametrize(
+    "destination_zip", ["10001,deliveryCountry:GB", "10001&limit=999", "<script>"]
+)
+def test_destination_postal_code_rejects_filter_delimiters(destination_zip):
+    with pytest.raises(ValidationError):
+        SearchRequest.model_validate(valid_search(destination_zip=destination_zip))
+
+
+@pytest.mark.parametrize("destination_zip", ["10001", "SW1A 1AA", "M5V 3L9", "2000"])
+def test_destination_postal_code_accepts_marketplace_formats(destination_zip):
+    assert (
+        SearchRequest.model_validate(valid_search(destination_zip=destination_zip)).destination_zip
+        == destination_zip
+    )
+
+
 def test_persisted_integer_budget_cannot_exceed_postgresql_integer_range():
     with pytest.raises(ValidationError):
         SearchRequest.model_validate(valid_search(max_api_calls=2_147_483_648))

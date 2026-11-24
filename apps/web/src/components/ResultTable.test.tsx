@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { ResultTable } from "./ResultTable";
@@ -8,14 +9,14 @@ type ListingResult = components["schemas"]["ListingResult"];
 
 function makeResult(
   observedUnits: number | null,
-  options: { complete?: boolean; trustworthy?: boolean; reasonCodes?: string[] } = {},
+  options: { complete?: boolean; trustworthy?: boolean; reasonCodes?: string[]; itemId?: string; title?: string; price?: string | number | null } = {},
 ): ListingResult {
   return {
     listing: {
-      item_id: "327446274870",
-      title: "Vintage collectible figure",
-      url: "https://www.ebay.com/itm/327446274870",
-      price: "12.50",
+      item_id: options.itemId ?? "327446274870",
+      title: options.title ?? "Vintage collectible figure",
+      url: `https://www.ebay.com/itm/${options.itemId ?? "327446274870"}`,
+      price: options.price === undefined ? "12.50" : options.price,
       shipping: "0.00",
       currency: "USD",
     },
@@ -81,5 +82,53 @@ describe("ResultTable evidence labels", () => {
 
     expect(screen.getByText("Pagination unavailable")).toBeInTheDocument();
     expect(screen.getByText("History unavailable")).toBeInTheDocument();
+  });
+});
+
+describe("ResultTable sorting", () => {
+  const results = [
+    makeResult(27, { itemId: "1", title: "First discovered", price: 20 }),
+    makeResult(999, { itemId: "2", title: "Unknown price", price: null, trustworthy: false }),
+    makeResult(100, { itemId: "3", title: "Lowest price", price: "5.00" }),
+    makeResult(27, { itemId: "4", title: "Same price second", price: "20.00" }),
+  ];
+
+  function productTitles() {
+    return within(screen.getByRole("table")).getAllByRole("link").map((link) => link.textContent);
+  }
+
+  it("keeps discovery order by default", () => {
+    render(<ResultTable results={results} />);
+
+    expect(productTitles()).toEqual(["First discovered", "Unknown price", "Lowest price", "Same price second"]);
+  });
+
+  it("sorts prices ascending with unknown prices last and ties stable", async () => {
+    const user = userEvent.setup();
+    render(<ResultTable results={results} />);
+
+    await user.selectOptions(screen.getByLabelText("Sort results"), "price-ascending");
+
+    expect(productTitles()).toEqual(["Lowest price", "First discovered", "Same price second", "Unknown price"]);
+  });
+
+  it("sorts prices descending while keeping discovery order for ties", async () => {
+    const user = userEvent.setup();
+    render(<ResultTable results={results} />);
+
+    await user.selectOptions(screen.getByLabelText("Sort results"), "price-descending");
+
+    expect(productTitles()).toEqual(["First discovered", "Same price second", "Lowest price", "Unknown price"]);
+  });
+
+  it("sorts trustworthy observed sales lower bounds descending and leaves unknown last", async () => {
+    const user = userEvent.setup();
+    render(<ResultTable results={results} />);
+
+    await user.selectOptions(screen.getByLabelText("Sort results"), "sales-descending");
+
+    expect(productTitles()).toEqual(["Lowest price", "First discovered", "Same price second", "Unknown price"]);
+    expect(screen.getByText("At least 100 observed · incomplete total")).toBeInTheDocument();
+    expect(screen.queryByText("100 total")).not.toBeInTheDocument();
   });
 });

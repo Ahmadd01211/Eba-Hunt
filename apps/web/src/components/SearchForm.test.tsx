@@ -44,4 +44,13 @@ describe("SearchForm", () => {
     );
     expect(createSearch).not.toHaveBeenCalled();
   });
+
+  it("updates the destination postal code and currency when marketplace changes", () => {
+    render(<SearchForm onCreated={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Marketplace"), { target: { value: "EBAY_GB" } });
+
+    expect(screen.getByLabelText("Ship-to postal / ZIP code")).toHaveValue("SW1A 1AA");
+    expect(screen.getByLabelText("Currency")).toHaveValue("GBP");
+  });
 });

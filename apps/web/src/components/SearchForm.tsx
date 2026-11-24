@@ -7,6 +7,13 @@ import type { CategoryNode, JobView, SearchRequest } from "@/lib/api-types";
 
 type SearchFormProps = { onCreated: (job: JobView) => void };
 
+const marketplaceDefaults: Record<string, { postalCode: string; currency: string }> = {
+  EBAY_US: { postalCode: "10001", currency: "USD" },
+  EBAY_GB: { postalCode: "SW1A 1AA", currency: "GBP" },
+  EBAY_CA: { postalCode: "M5V 3L9", currency: "CAD" },
+  EBAY_AU: { postalCode: "2000", currency: "AUD" },
+};
+
 function flattenCategories(nodes: CategoryNode[], depth = 0): Array<{ id: string; name: string; leaf: boolean }> {
   return nodes.flatMap((node) => {
     const current = { id: node.category.categoryId, name: `${"— ".repeat(depth)}${node.category.categoryName}`, leaf: Boolean(node.leafCategoryTreeNode) };
@@ -74,9 +81,9 @@ export function SearchForm({ onCreated }: SearchFormProps) {
     <form className="search-form" onSubmit={submit} aria-label="Search settings">
       <div className="form-intro"><div><p className="eyebrow">SEARCH SETTINGS</p><h2>Find products by sales velocity</h2></div><span className="safe-note">Evidence is shown with its coverage</span></div>
       <div className="form-grid">
-        <label>Marketplace<select value={marketplace} onChange={(event) => { setMarketplace(event.target.value); setCategoryId(""); }}><option value="EBAY_US">United States</option><option value="EBAY_GB">United Kingdom</option><option value="EBAY_CA">Canada</option><option value="EBAY_AU">Australia</option></select></label>
+        <label>Marketplace<select value={marketplace} onChange={(event) => { const nextMarketplace = event.target.value; const defaults = marketplaceDefaults[nextMarketplace]; setMarketplace(nextMarketplace); setCategoryId(""); setZip(defaults.postalCode); setCurrency(defaults.currency); }}><option value="EBAY_US">United States</option><option value="EBAY_GB">United Kingdom</option><option value="EBAY_CA">Canada</option><option value="EBAY_AU">Australia</option></select></label>
         <label>Category ID<input list="category-options" value={categoryId} onChange={(event) => setCategoryId(event.target.value)} inputMode="numeric" placeholder="Choose or enter an ID" required /><datalist id="category-options">{flatCategories.filter((category) => category.leaf).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</datalist>{categoryError && <span className="field-note">{categoryError}</span>}</label>
-        <label>Ship-to ZIP code<input value={zip} onChange={(event) => setZip(event.target.value)} required maxLength={20} /></label>
+        <label>Ship-to postal / ZIP code<input value={zip} onChange={(event) => setZip(event.target.value)} required maxLength={20} /></label>
         <label>Currency<select value={currency} onChange={(event) => setCurrency(event.target.value)}><option>USD</option><option>GBP</option><option>CAD</option><option>AUD</option></select></label>
         <label>Minimum item price<input type="number" min="0" step="0.01" value={minPrice} onChange={(event) => setMinPrice(event.target.value)} placeholder="Any" /></label>
         <label>Maximum item price<input type="number" min="0" step="0.01" value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} placeholder="Any" /></label>

@@ -6,19 +6,28 @@ from decimal import Decimal
 import httpx
 import pytest
 from hunt_business.discovery import discover
-from hunt_business.ebay import EbayClient
+from hunt_business.ebay import EbayApiError, EbayClient
 from hunt_business.prefilter import prefilter
 from hunt_contracts.models import SalesWindow, SearchRequest
 
 
-def request(*, depth: int = 10, max_calls: int = 30, minimum=None, maximum=None) -> SearchRequest:
+def request(
+    *,
+    depth: int = 10,
+    max_calls: int = 30,
+    minimum=None,
+    maximum=None,
+    marketplace="EBAY_US",
+    destination_zip="10001",
+    currency="USD",
+) -> SearchRequest:
     return SearchRequest(
-        marketplace="EBAY_US",
+        marketplace=marketplace,
         category_id="100",
-        destination_zip="10001",
+        destination_zip=destination_zip,
         candidate_depth=depth,
         max_api_calls=max_calls,
-        currency="USD",
+        currency=currency,
         min_price=Decimal(str(minimum)) if minimum is not None else None,
         max_price=Decimal(str(maximum)) if maximum is not None else None,
         sales_windows=[SalesWindow(days=30)],
@@ -46,6 +55,7 @@ class BrowseFixture:
         continuation=False,
         approximate_total=None,
         unsafe_next=False,
+        wrong_next_filter=False,
         bad_metadata=False,
         single_leaf=False,
         summary_overrides=None,
@@ -56,6 +66,7 @@ class BrowseFixture:
         self.continuation = continuation
         self.approximate_total = approximate_total
         self.unsafe_next = unsafe_next
+        self.wrong_next_filter = wrong_next_filter
         self.bad_metadata = bad_metadata
         self.single_leaf = single_leaf
         self.summary_overrides = summary_overrides or {}
@@ -113,6 +124,10 @@ class BrowseFixture:
                 body["next"] = (
                     "https://malicious.example/not-the-browse-api"
                     if self.unsafe_next
+                    else next_link.replace(
+                        "deliveryPostalCode%3A10001", "deliveryPostalCode%3A99999"
+                    )
+                    if self.wrong_next_filter
                     else next_link
                 )
             return httpx.Response(200, json=body)
@@ -123,6 +138,7 @@ def _next_link(category: str, limit: int, offset: int) -> str:
     return (
         "https://api.ebay.com/buy/browse/v1/item_summary/search"
         f"?category_ids={category}&limit={limit}&offset={offset}"
+        "&filter=deliveryCountry%3AUS%2CdeliveryPostalCode%3A10001"
     )
 
 
@@ -169,12 +185,12 @@ def summary(
     return row
 
 
-def client(upstream: Callable) -> EbayClient:
+def client(upstream: Callable, *, marketplace="EBAY_US", destination_zip="10001") -> EbayClient:
     return EbayClient(
         client_id="fixture-client",
         client_secret="fixture-secret",
-        marketplace="EBAY_US",
-        destination_zip="10001",
+        marketplace=marketplace,
+        destination_zip=destination_zip,
         transport=httpx.MockTransport(upstream),
     )
 
@@ -191,6 +207,50 @@ async def test_category_only_leaf_discovery():
     assert all(listing.item_id.isdecimal() for listing in result.listings)
     assert result.listings
     assert "scope_fixed_price_only" in result.reason_codes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "marketplace,postal_code,delivery_country",
+    [
+        ("EBAY_US", "10001", "US"),
+        ("EBAY_GB", "SW1A 1AA", "GB"),
+        ("EBAY_CA", "M5V 3L9", "CA"),
+        ("EBAY_AU", "2000", "AU"),
+    ],
+)
+async def test_search_applies_marketplace_delivery_postal_filter(
+    marketplace, postal_code, delivery_country
+):
+    upstream = BrowseFixture()
+    async with client(upstream, marketplace=marketplace, destination_zip=postal_code) as ebay:
+        await discover(
+            request(marketplace=marketplace, destination_zip=postal_code), Budget(30), ebay
+        )
+
+    searches = [req for req in upstream.requests if req.url.path.endswith("/search")]
+    assert searches
+    assert all(
+        req.url.params["filter"]
+        == f"deliveryCountry:{delivery_country},deliveryPostalCode:{postal_code}"
+        for req in searches
+    )
+    expected_zip = postal_code.replace(" ", "%20")
+    assert all(
+        req.headers["X-EBAY-C-ENDUSERCTX"]
+        == f"contextualLocation=country%3D{delivery_country}%2Czip%3D{expected_zip}"
+        for req in searches
+    )
+
+
+@pytest.mark.asyncio
+async def test_unsupported_marketplace_fails_before_search_request():
+    upstream = BrowseFixture()
+    async with client(upstream, marketplace="EBAY_DE") as ebay:
+        with pytest.raises(EbayApiError, match="unsupported_marketplace"):
+            await ebay.search_category(Budget(10), "100", 10, 0)
+
+    assert not [req for req in upstream.requests if req.url.path.endswith("/search")]
 
 
 @pytest.mark.asyncio
@@ -260,11 +320,17 @@ async def test_approximate_total_without_next_does_not_issue_extra_calls():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bad_next,bad_metadata", [(True, False), (False, True)])
-async def test_untrusted_continuation_or_page_metadata_is_rejected(bad_next, bad_metadata):
+@pytest.mark.parametrize(
+    "bad_next,bad_metadata,wrong_filter",
+    [(True, False, False), (False, True, False), (False, False, True)],
+)
+async def test_untrusted_continuation_or_page_metadata_is_rejected(
+    bad_next, bad_metadata, wrong_filter
+):
     upstream = BrowseFixture(
         continuation=True,
         unsafe_next=bad_next,
+        wrong_next_filter=wrong_filter,
         bad_metadata=bad_metadata,
         single_leaf=True,
     )
@@ -275,7 +341,7 @@ async def test_untrusted_continuation_or_page_metadata_is_rejected(bad_next, bad
     assert len(searches) == 1
     assert result.truncated is True
     assert (
-        "pagination_inconsistent" if bad_next else "search_response_incomplete"
+        "pagination_inconsistent" if bad_next or wrong_filter else "search_response_incomplete"
     ) in result.reason_codes
     if bad_metadata:
         assert result.listings == []

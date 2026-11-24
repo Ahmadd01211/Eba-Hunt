@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from hunt_contracts.models import Listing, SearchRequest
 from pydantic import ValidationError
 
-from hunt_business.ebay import ApiBudgetExhausted, EbayApiError, EbayClient
+from hunt_business.ebay import ApiBudgetExhausted, EbayApiError, EbayClient, browse_delivery_filter
 
 PAGE_SIZE = 200
 MAX_RESULTS_PER_CATEGORY = 10_000
@@ -71,6 +71,9 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
                         category_id=category_id,
                         limit=page_size,
                         offset=offset,
+                        expected_filter=browse_delivery_filter(
+                            request.marketplace, request.destination_zip
+                        ),
                     )
                 except (TypeError, ValueError):
                     stop("pagination_inconsistent")
@@ -166,6 +169,7 @@ def _continuation_offset(
     category_id: str,
     limit: int,
     offset: int,
+    expected_filter: str,
 ) -> int | None:
     """Validate eBay's continuation before reissuing it through the fixed API client."""
     if next_link is None or next_link == "":
@@ -186,12 +190,19 @@ def _continuation_offset(
         query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
     except (ValueError, UnicodeError):
         raise ValueError("invalid continuation URL") from None
-    if set(query) != {"category_ids", "limit", "offset"}:
+    if not {"category_ids", "limit", "offset"}.issubset(query) or set(query) - {
+        "category_ids",
+        "limit",
+        "offset",
+        "filter",
+    }:
         raise ValueError("unexpected continuation parameters")
     if any(len(values) != 1 for values in query.values()):
         raise ValueError("duplicate continuation parameters")
     if query["category_ids"][0] != category_id or query["limit"][0] != str(limit):
         raise ValueError("continuation does not match the active query")
+    if "filter" in query and query["filter"][0] != expected_filter:
+        raise ValueError("continuation delivery filter does not match the active query")
     value = query["offset"][0]
     if not value.isdecimal():
         raise ValueError("invalid continuation offset")

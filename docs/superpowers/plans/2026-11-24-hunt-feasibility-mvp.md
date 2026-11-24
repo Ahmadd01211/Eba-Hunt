@@ -284,6 +284,19 @@ This operationalizes approved direction; it is not the missing original checklis
 
 **Phase 2:** advanced filters, seller/brand lists, ZIP delivery windows, category balancing and sorting; depend on stable capability evidence and M9. Specify exact missing-field/filter semantics before test-first tickets.
 
+### Phase 2.1 — Local result sorting and destination delivery filter
+
+**Status:** Implemented as a local/offline feature slice on 2026-11-24. Sorting is client-side over the returned results and does not make live sales evidence more complete. Delivery location is applied through the eBay Browse API's explicit delivery-country and postal-code filters for the four currently supported marketplaces; it does not prove that eBay returns a complete or geographically exhaustive result set.
+
+**Files:** `apps/web/src/components/ResultTable.tsx`, its unit test and Playwright flow; `apps/web/src/app/globals.css`; `services/business-api/src/hunt_business/ebay.py`, `discovery.py`; `packages/contracts/src/hunt_contracts/models.py` and generated `openapi.json`; `apps/web/src/lib/api-types.generated.ts`; `apps/web/src/components/SearchForm.tsx` and its test; `tests/unit/test_discovery.py`; `tests/contracts/test_models.py`.
+
+- [x] Add failing UI tests for discovery-order default, ascending price with stable ties/unknown last, and descending trustworthy observed-sales lower bounds with untrusted values last. Keep existing decision groups and incomplete-evidence labels intact.
+- [x] Add failing Browse request tests for deliveryCountry/deliveryPostalCode on EBAY_US/GB/CA/AU, unsupported marketplace rejection, postal delimiter validation and continuation links that preserve or match the active delivery filter. Update the UI marketplace defaults to its matching example postal code and currency.
+- [x] Verify RED before implementation, then targeted GREEN. Regenerate the OpenAPI schema and TypeScript types from the shared contract.
+- [x] Verify full offline Python suite, PostgreSQL/Redis integration suite, web unit suite, Playwright suite, Ruff and formatting; rebuild the demo image. Sorting applies only within the existing decision groups and uses the first requested sales window. For supported marketplaces, send both Browse delivery filters and the recommended `X-EBAY-C-ENDUSERCTX` contextual location header.
+
+**Next:** other Phase 2 filters and live capability-dependent features remain gated by eBay history authorization/availability, parser identity/pagination/coverage evidence, and the intended live deployment target. The current hosted history route still requires a sign-in redirect, so this slice does not advance the live feasibility gate.
+
 **Phase 3:** accounts/ownership, saved searches, refreshes, immutable snapshots, comparisons, exports and analytics; depend on stable evidence schema. Preserve partial evidence in snapshots/exports; plan account isolation and safe spreadsheet exports explicitly.
 
 **Phase 4:** tiers/quotas, administration, full observability, hardening, load testing and production deployment. MVP already includes internal authentication/private storage/resource bounds; broader production readiness remains a separate gate.
