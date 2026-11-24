@@ -186,16 +186,16 @@ Each ticket is RED → GREEN → regression → commit. A missing import/tool/da
 - [ ] Run targeted/default tests and `uv run pytest -m integration tests/integration/test_discovery_budget.py -v`; concurrent leaves share one atomic budget, no automatic search partitioning.
 - [ ] Stage the three source files and three test files explicitly; `git commit -m "feat: discover bounded category candidates"`.
 
-### M4: Preserve parser through adapter and coverage engine
+### M4: Adapt the current parser and add coverage engine
 
-**Files:** Create `services/sold-history-collector/src/hunt_collector/{__init__.py,parser_adapter.py,coverage.py}`, `tests/unit/{test_parser_adapter.py,test_coverage.py}`. Consume original parser path recorded in P0-1; amend this ticket with its exact import before starting. Do not relocate/rewrite it by default.
+**Files:** Use the parser rebuilt in M1/P0-3 at `services/sold-history-collector/src/hunt_collector/history_parser.py`; create `parser_adapter.py`, `coverage.py`, `tests/unit/test_parser_adapter.py`, and `tests/unit/test_coverage.py`. This amends the original source-preservation assumption because the user confirmed the original parser was deleted and asked to build Hunt from scratch. Preserve the current sanitized-fixture parser without relocating or rewriting it.
 
 **Interfaces:** `parse_page(html: bytes, page_ref: str, item_id: str) -> ParsedPage`; define `ParsedPage(transactions, next_cursor, semantic_state, ordering_evidence, parse_errors)` in parser_adapter. `assess_coverage(pages: list[ParsedPage], start: datetime, end: datetime) -> WindowEvidence`. Freeze UTC endpoints at job creation; prove every window independently using P0-3 rules.
 
-- [ ] Write `test_real_fixture_matches_manual_units`, `test_overlap_and_retry_count_once`, `test_conflicting_duplicate_untrustworthy`, `test_changed_markup_unresolved`, `test_each_window_needs_coverage`, `test_start_included_end_excluded`, `test_unknown_timezone_or_quantity_unresolved`. Assert repeated source ID with quantity2 counts2, not4; conflicting duplicate cannot support trustworthy lower bounds. Missing stable identity prevents conclusive evidence.
-- [ ] Run `uv run pytest tests/unit/test_parser_adapter.py tests/unit/test_coverage.py -v`; observe RED. Implement adapter around preserved parser; changed/empty parser output alone cannot certify empty history. Convert source dates only with proven timezone; ambiguous date-only rows invalidate affected windows.
-- [ ] Run targeted/default suites and `uv run pytest tests/legacy -v`; existing characterization and hashes remain unchanged unless a separately tested parser fix is explicitly required. Real fixture success supports only documented scope.
-- [ ] Stage adapter/coverage and tests explicitly; `git commit -m "feat: adapt preserved parser with coverage evidence"`.
+- [x] Write fixture, retry de-duplication, conflict, changed-markup, per-window, half-open-boundary, invalid-timezone/quantity, and missing-identity tests. Quantity 2 repeated under one stable source ID counts as 2; conflicting duplicates and missing IDs cannot support trustworthy evidence.
+- [x] Run `uv run pytest tests/unit/test_parser_adapter.py tests/unit/test_coverage.py -v`; observed missing-module RED, implemented the adapter around the current parser, and observed all targeted tests GREEN. The adapter marks unrecognized/empty output unresolved and does not infer pagination from it.
+- [x] Run targeted/default suites. `tests/legacy` does not exist because the user deleted the original parser; no legacy characterization tests or hashes were fabricated. The saved sanitized fixture passes manual row/unit assertions for its documented scope only.
+- [x] Stage only the M4 plan, adapter, coverage and tests explicitly; commit `9d30590 feat: adapt current parser with coverage evidence`. The progress ledger records the result and verification details.
 
 ### M5: Collector service, error-aware retries and private storage
 
