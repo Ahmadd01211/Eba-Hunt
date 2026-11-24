@@ -1,0 +1,17 @@
+{
+  "status": "not_run",
+  "request_count": 0,
+  "live": false,
+  "authorized": false,
+  "parser_verified": false,
+  "stable_identity": false,
+  "coverage_proven": false,
+  "observed_units": null,
+  "target": "local-windows-access-check",
+  "marketplace": "EBAY_US",
+  "scope": "category200:history-unproven",
+  "current": false,
+  "reason_codes": ["No concrete item ID; API token request rejected"],
+  "access_reference": "User supplied https://www.ebay.com/bin/purchaseHistory?item=item_id",
+  "limitations": ["URL supplied, but intended-server permission, parser and coverage unproven"]
+}

@@ -1,0 +1,12 @@
+{
+  "status": "pass",
+  "source_ready": true,
+  "target": "local-windows-access-check",
+  "marketplace": "EBAY_US",
+  "scope": "category200:history-unproven",
+  "source_revision": "a5e1d1f",
+  "current": true,
+  "captured_at": "2026-11-24T00:50:00Z",
+  "evidence_refs": ["docs/feasibility/source-inventory.md"],
+  "limitations": ["Fresh build explicitly authorized; no legacy parser baseline exists"]
+}
