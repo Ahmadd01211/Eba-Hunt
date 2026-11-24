@@ -309,6 +309,20 @@ This operationalizes approved direction; it is not the missing original checklis
 - [x] Pass validated price bounds/currency into the Browse client, build the documented filter format, and compare all active filters on continuation URLs before rebuilding each page request with the same parameters.
 - [x] Keep local inclusive prefilter checks; run targeted and full offline/integration suites, lint, and rebuild the connected API container.
 
+### Phase 2.2 — Exclude eBay sellers from Browse results
+
+**Status:** Implemented as an optional Browse query filter on 2026-11-25. The form accepts up to 250 comma-separated seller IDs; IDs are trimmed, validated, and rejected when duplicated without regard to case or when they contain Browse filter delimiters. The API contract enforces the same bounds, and the Browse request uses eBay's documented `excludeSellers:{seller1|seller2}` syntax. This only removes matching listings from the candidate set; it does not make the set exhaustive or affect history evidence.
+
+**Upstream reference:** [eBay Browse field filters](https://developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html) documents the seller exclusion filter and its pipe-separated seller IDs. Request construction has fixture coverage only; no live Browse request or entitlement is claimed.
+
+**Files:** `apps/web/src/components/SearchForm.tsx` and its test; `services/business-api/src/hunt_business/{ebay.py,discovery.py}`; `packages/contracts/src/hunt_contracts/models.py`, generated `openapi.json`, and `apps/web/src/lib/api-types.generated.ts`; `tests/contracts/test_models.py`; `tests/unit/test_discovery.py`; acceptance matrix and implementation ledger.
+
+- [x] Write failing contract, Browse filter and form tests for valid exclusions, malformed/delimiter values, case-insensitive duplicates and the upper bound.
+- [x] Validate exclusions at both UI and API boundaries, pass the list into Browse request construction, and preserve the request contract on continuation links.
+- [x] Run Python offline and integration suites, web unit tests, type generation, Ruff, and the production web build; verify seller exclusions in a focused browser scenario.
+- [ ] Run the complete browser suite in a clean local environment; rebuild connected API/worker/web services and smoke-test local health (Docker Engine unavailable during this run).
+- [ ] Keep the live history access gate unchanged until authorized stable access and pagination/coverage are evidenced.
+
 **Phase 3:** accounts/ownership, saved searches, refreshes, immutable snapshots, comparisons, exports and analytics; depend on stable evidence schema. Preserve partial evidence in snapshots/exports; plan account isolation and safe spreadsheet exports explicitly.
 
 **Phase 4:** tiers/quotas, administration, full observability, hardening, load testing and production deployment. MVP already includes internal authentication/private storage/resource bounds; broader production readiness remains a separate gate.

@@ -21,6 +21,7 @@ def request(
     marketplace="EBAY_US",
     destination_zip="10001",
     currency="USD",
+    exclude_sellers=None,
 ) -> SearchRequest:
     return SearchRequest(
         marketplace=marketplace,
@@ -29,6 +30,7 @@ def request(
         candidate_depth=depth,
         max_api_calls=max_calls,
         currency=currency,
+        exclude_sellers=exclude_sellers or [],
         min_price=Decimal(str(minimum)) if minimum is not None else None,
         max_price=Decimal(str(maximum)) if maximum is not None else None,
         sales_windows=[SalesWindow(days=30)],
@@ -301,6 +303,38 @@ async def test_search_applies_inclusive_price_filter_with_currency(
     searches = [req for req in upstream.requests if req.url.path.endswith("/search")]
     assert searches
     assert all(req.url.params["filter"] == expected_filter for req in searches)
+
+
+@pytest.mark.asyncio
+async def test_search_applies_seller_exclusions_to_browse_filter():
+    upstream = BrowseFixture()
+    async with client(upstream) as ebay:
+        await discover(request(exclude_sellers=["badSeller", "seller-2"]), Budget(30), ebay)
+
+    searches = [req for req in upstream.requests if req.url.path.endswith("/search")]
+    assert searches
+    assert all(
+        req.url.params["filter"]
+        == "deliveryCountry:US,deliveryPostalCode:10001,excludeSellers:{badSeller|seller-2}"
+        for req in searches
+    )
+
+
+@pytest.mark.asyncio
+async def test_search_preserves_seller_exclusions_on_browse_continuation():
+    upstream = BrowseFixture(continuation=True, single_leaf=True)
+    async with client(upstream) as ebay:
+        result = await discover(
+            request(depth=3, exclude_sellers=["badSeller", "seller-2"]), Budget(30), ebay
+        )
+
+    searches = [req for req in upstream.requests if req.url.path.endswith("/search")]
+    expected_filter = (
+        "deliveryCountry:US,deliveryPostalCode:10001,excludeSellers:{badSeller|seller-2}"
+    )
+    assert [req.url.params["offset"] for req in searches] == ["0", "3"]
+    assert all(req.url.params["filter"] == expected_filter for req in searches)
+    assert len(result.listings) == 3
 
 
 @pytest.mark.asyncio

@@ -28,6 +28,7 @@ export function SearchForm({ onCreated }: SearchFormProps) {
   const [currency, setCurrency] = useState("USD");
   const [depth, setDepth] = useState("25");
   const [calls, setCalls] = useState("50");
+  const [sellerExclusions, setSellerExclusions] = useState("");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [days, setDays] = useState("30");
@@ -62,9 +63,15 @@ export function SearchForm({ onCreated }: SearchFormProps) {
       setError("Minimum sales must be less than or equal to maximum sales."); return;
     }
     if (!/^\d{1,16}$/.test(categoryId.trim())) { setError("Enter a numeric category ID."); return; }
+    const excludeSellers = sellerExclusions.split(",").map((seller) => seller.trim()).filter(Boolean);
+    if (excludeSellers.length > 250) { setError("You can exclude up to 250 sellers."); return; }
+    if (new Set(excludeSellers.map((seller) => seller.toLowerCase())).size !== excludeSellers.length) { setError("Seller IDs must be unique."); return; }
+    if (excludeSellers.some((seller) => seller.length > 100 || /[\s|{},]/.test(seller))) {
+      setError("Seller IDs cannot contain spaces or filter separators."); return;
+    }
     const request: SearchRequest = {
       marketplace, category_id: categoryId.trim(), destination_zip: zip.trim(),
-      candidate_depth: Number(depth), max_api_calls: Number(calls), currency,
+      candidate_depth: Number(depth), max_api_calls: Number(calls), currency, exclude_sellers: excludeSellers,
       min_price: minPriceValue, max_price: maxPriceValue,
       sales_windows: [{ days: Number(days), minimum: minSalesValue, maximum: maxSalesValue }],
     };
@@ -83,6 +90,7 @@ export function SearchForm({ onCreated }: SearchFormProps) {
       <div className="form-grid">
         <label>Marketplace<select value={marketplace} onChange={(event) => { const nextMarketplace = event.target.value; const defaults = marketplaceDefaults[nextMarketplace]; setMarketplace(nextMarketplace); setCategoryId(""); setZip(defaults.postalCode); setCurrency(defaults.currency); }}><option value="EBAY_US">United States</option><option value="EBAY_GB">United Kingdom</option><option value="EBAY_CA">Canada</option><option value="EBAY_AU">Australia</option></select></label>
         <label>Category ID<input list="category-options" value={categoryId} onChange={(event) => setCategoryId(event.target.value)} inputMode="numeric" placeholder="Choose or enter an ID" required /><datalist id="category-options">{flatCategories.filter((category) => category.leaf).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</datalist>{categoryError && <span className="field-note">{categoryError}</span>}</label>
+        <label>Exclude eBay sellers<input aria-label="Exclude eBay sellers" aria-describedby="exclude-sellers-note" value={sellerExclusions} onChange={(event) => setSellerExclusions(event.target.value)} placeholder="Comma-separated IDs · optional" maxLength={25_500} /><span className="field-note" id="exclude-sellers-note">Up to 250 seller IDs. Matching listings are omitted.</span></label>
         <label>Ship-to postal / ZIP code<input value={zip} onChange={(event) => setZip(event.target.value)} required maxLength={20} /></label>
         <label>Currency<select value={currency} onChange={(event) => setCurrency(event.target.value)}><option>USD</option><option>GBP</option><option>CAD</option><option>AUD</option></select></label>
         <label>Minimum item price<input type="number" min="0" step="0.01" value={minPrice} onChange={(event) => setMinPrice(event.target.value)} placeholder="Any" /></label>

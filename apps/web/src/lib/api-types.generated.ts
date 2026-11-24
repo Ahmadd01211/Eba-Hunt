@@ -179,6 +179,8 @@ export interface components {
             currency: string;
             /** Destination Zip */
             destination_zip: string;
+            /** Exclude Sellers */
+            exclude_sellers?: string[];
             /** Marketplace */
             marketplace: string;
             /** Max Api Calls */

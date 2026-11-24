@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SearchForm } from "./SearchForm";
@@ -52,5 +52,32 @@ describe("SearchForm", () => {
 
     expect(screen.getByLabelText("Ship-to postal / ZIP code")).toHaveValue("SW1A 1AA");
     expect(screen.getByLabelText("Currency")).toHaveValue("GBP");
+  });
+
+  it("submits comma-separated seller IDs as Browse exclusions", async () => {
+    createSearch.mockResolvedValue({ id: "job-1" });
+    render(<SearchForm onCreated={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Category ID"), { target: { value: "12345" } });
+    fireEvent.change(screen.getByLabelText("Exclude eBay sellers"), {
+      target: { value: "badSeller, seller-2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start search" }));
+
+    await waitFor(() => expect(createSearch).toHaveBeenCalled());
+    expect(createSearch.mock.calls[0][0]).toMatchObject({
+      exclude_sellers: ["badSeller", "seller-2"],
+    });
+  });
+
+  it("rejects duplicate seller exclusions before sending", async () => {
+    render(<SearchForm onCreated={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Category ID"), { target: { value: "12345" } });
+    fireEvent.change(screen.getByLabelText("Exclude eBay sellers"), {
+      target: { value: "sameSeller, SAMESeller" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start search" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Seller IDs must be unique.");
+    expect(createSearch).not.toHaveBeenCalled();
   });
 });

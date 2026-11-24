@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 CONTRACT_VERSION = 1
 
@@ -51,9 +51,24 @@ class SearchRequest(ContractModel):
     candidate_depth: int = Field(strict=True, ge=1, le=2_147_483_647)
     max_api_calls: int = Field(strict=True, ge=1, le=2_147_483_647)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+    exclude_sellers: list[str] = Field(default_factory=list, max_length=250)
     min_price: Money | None = Field(default=None, ge=0)
     max_price: Money | None = Field(default=None, ge=0)
     sales_windows: list[SalesWindow] = Field(min_length=1)
+
+    @field_validator("exclude_sellers")
+    @classmethod
+    def validate_exclude_sellers(cls, sellers: list[str]) -> list[str]:
+        if len(sellers) != len({seller.lower() for seller in sellers}):
+            raise ValueError("exclude_sellers must not contain duplicates")
+        if any(
+            not seller
+            or len(seller) > 100
+            or any(character.isspace() or character in "|{}," for character in seller)
+            for seller in sellers
+        ):
+            raise ValueError("exclude_sellers contains an invalid seller ID")
+        return sellers
 
     @model_validator(mode="after")
     def validate_ranges(self) -> SearchRequest:

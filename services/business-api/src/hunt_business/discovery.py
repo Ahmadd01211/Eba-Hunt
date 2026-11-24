@@ -48,6 +48,7 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
             min_price=request.min_price,
             max_price=request.max_price,
             currency=request.currency,
+            exclude_sellers=request.exclude_sellers,
         )
     except EbayApiError as error:
         stop(error.reason_code)
@@ -73,6 +74,7 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
                     min_price=request.min_price,
                     max_price=request.max_price,
                     currency=request.currency,
+                    exclude_sellers=request.exclude_sellers,
                 )
                 rows = page.get("itemSummaries")
                 if (

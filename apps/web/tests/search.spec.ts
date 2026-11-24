@@ -35,6 +35,25 @@ test("submits a search, follows progress, and renders partial evidence", async (
   await expect(page.getByText("Pagination unavailable")).toBeVisible();
 });
 
+test("submits seller exclusions with the search request", async ({ page }) => {
+  await setup(page);
+  let submitted: Record<string, unknown> | undefined;
+  await page.route("**/api/searches", async (route) => {
+    if (route.request().method() === "POST") {
+      submitted = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: job("queued") });
+    }
+    return route.continue();
+  });
+  await page.route(`**/api/searches/${id}`, (route) => route.fulfill({ json: job("completed", [listing]) }));
+  await page.goto("/");
+  await page.getByLabel("Category ID").fill("11450");
+  await page.getByLabel("Exclude eBay sellers").fill("badSeller, seller-2");
+  await page.getByRole("button", { name: "Start search" }).click();
+  await expect(page.getByText("Search complete")).toBeVisible();
+  expect(submitted?.exclude_sellers).toEqual(["badSeller", "seller-2"]);
+});
+
 test("keeps blocked history unverified and unavailable, never zero", async ({ page }) => {
   await setup(page);
   await page.route("**/api/searches", (route) => route.fulfill({ status: 202, json: job("queued") }));

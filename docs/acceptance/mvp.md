@@ -26,7 +26,7 @@ For the connected local stack, open `http://127.0.0.1:3000`. Add a category ID a
 | Capability | Status | Evidence |
 |---|---|---|
 | Shared contract and generated web types | PASS offline | `packages/contracts/openapi.json`, `npm run generate:types`, unit/build checks |
-| Browse API discovery, bounded budgets, delivery postal and item-price filters | PASS in fixtures; live quota behavior unverified | `tests/integration/test_search_workflow.py`, discovery tests; four marketplaces and lower/upper/both price bounds |
+| Browse API discovery, bounded budgets, delivery postal, item-price and seller-exclusion filters | PASS in fixtures; live quota behavior unverified | `tests/integration/test_search_workflow.py`, discovery and contract tests; four marketplaces, price bounds and bounded seller IDs |
 | Durable job creation, idempotency and recovery | PASS offline/integration | API, outbox, recovery and queue tests |
 | Filter decisions preserve unresolved data | PASS offline | verification and workflow tests |
 | History parser, retries and evidence coverage | PASS against fixtures only | collector/parser/retry tests |

@@ -242,21 +242,22 @@ async def test_rejected_price_candidate_skips_history_collection(repository):
 async def test_idempotent_post_persists_before_queue_and_gets_job(repository):
     app = create_app(repository=repository, category_provider=lambda _marketplace: _resolved([]))
     transport = httpx.ASGITransport(app=app)
+    idempotency_key = f"api-idempotency-{uuid4()}"
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         created = await client.post(
             "/v1/searches",
-            headers={"Idempotency-Key": "api-idempotency"},
+            headers={"Idempotency-Key": idempotency_key},
             json=request().model_dump(mode="json"),
         )
         repeated = await client.post(
             "/v1/searches",
-            headers={"Idempotency-Key": "api-idempotency"},
+            headers={"Idempotency-Key": idempotency_key},
             json=request().model_dump(mode="json"),
         )
         conflict_request = request().model_copy(update={"max_price": Decimal(49)})
         conflict = await client.post(
             "/v1/searches",
-            headers={"Idempotency-Key": "api-idempotency"},
+            headers={"Idempotency-Key": idempotency_key},
             json=conflict_request.model_dump(mode="json"),
         )
         fetched = await client.get(f"/v1/searches/{created.json()['id']}")

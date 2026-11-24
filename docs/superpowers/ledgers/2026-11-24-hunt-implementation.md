@@ -44,3 +44,11 @@
 - **Upstream reference:** eBay Buy API Field Filters and Browse search references are recorded in the implementation plan. Fixture coverage does not verify live entitlement or response behavior.
 - **Verification:** Python default suite 242 passed/47 deselected; PostgreSQL/Redis integration suite 45 passed; web component suite 14 passed; Playwright 10 passed; Next production build passed; Ruff and formatter passed. Rebuilt and restarted API and worker; API `/health/ready` and both web ports returned HTTP 200. Collector remains unhealthy because its internal token is unset.
 - **Live gate:** still BLOCKED; no eBay Browse or purchase-history request was submitted for this feature.
+
+## Phase 2.2 — seller exclusions in Browse
+
+- **RED/GREEN:** added failing contract, request-construction and form tests for bounded exclusions, malformed IDs, and case-insensitive duplicates; all focused cases now pass.
+- **Implementation:** added the optional comma-separated seller ID input, identical API contract validation, and the documented pipe-delimited `excludeSellers` Browse filter. Exclusions persist through the established search request model and remain separate from sales/history evidence.
+- **Upstream reference:** [eBay Browse field filters](https://developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html). Test fixtures validate syntax; live entitlement and behavior remain unverified.
+- **Verification (2026-11-25):** Python offline suite 251 passed; integration suite 45 passed; web unit suite 16 passed; seller-exclusion browser scenario 1 passed; OpenAPI TypeScript generation, Ruff lint/format, and production web build passed. Browse continuation retains the same seller filter under the unit fixture. The full browser suite needs a clean rerun: its dev server timed out before starting after the production build, and Docker Engine is unavailable for container rebuild and health checks.
+- **Live gate:** unchanged and BLOCKED; no live eBay request was submitted.

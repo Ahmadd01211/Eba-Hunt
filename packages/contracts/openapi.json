@@ -420,6 +420,14 @@
             "title": "Destination Zip",
             "type": "string"
           },
+          "exclude_sellers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 250,
+            "title": "Exclude Sellers",
+            "type": "array"
+          },
           "marketplace": {
             "maxLength": 32,
             "minLength": 1,

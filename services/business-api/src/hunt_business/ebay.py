@@ -48,21 +48,34 @@ def browse_search_filter(
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
     currency: str | None = None,
+    exclude_sellers: list[str] | None = None,
 ) -> str:
     filters = [browse_delivery_filter(marketplace, destination_zip)]
-    if min_price is None and max_price is None:
-        return ",".join(filters)
-    if currency is None or not re.fullmatch(r"[A-Z]{3}", currency):
-        raise EbayApiError("invalid_price_currency")
-    lower = format(min_price, "f") if min_price is not None else None
-    upper = format(max_price, "f") if max_price is not None else None
-    if lower is not None and upper is not None:
-        price_range = f"[{lower}..{upper}]"
-    elif lower is not None:
-        price_range = f"[{lower}]"
-    else:
-        price_range = f"[..{upper}]"
-    filters.extend((f"price:{price_range}", f"priceCurrency:{currency}"))
+    if min_price is not None or max_price is not None:
+        if currency is None or not re.fullmatch(r"[A-Z]{3}", currency):
+            raise EbayApiError("invalid_price_currency")
+        lower = format(min_price, "f") if min_price is not None else None
+        upper = format(max_price, "f") if max_price is not None else None
+        if lower is not None and upper is not None:
+            price_range = f"[{lower}..{upper}]"
+        elif lower is not None:
+            price_range = f"[{lower}]"
+        else:
+            price_range = f"[..{upper}]"
+        filters.extend((f"price:{price_range}", f"priceCurrency:{currency}"))
+    if exclude_sellers:
+        if len(exclude_sellers) > 250 or len({seller.lower() for seller in exclude_sellers}) != len(
+            exclude_sellers
+        ):
+            raise EbayApiError("invalid_seller_exclusions")
+        if any(
+            not seller
+            or len(seller) > 100
+            or any(character.isspace() or character in "|{}," for character in seller)
+            for seller in exclude_sellers
+        ):
+            raise EbayApiError("invalid_seller_exclusions")
+        filters.append(f"excludeSellers:{{{'|'.join(exclude_sellers)}}}")
     return ",".join(filters)
 
 
@@ -170,6 +183,7 @@ class EbayClient:
         min_price: Decimal | None = None,
         max_price: Decimal | None = None,
         currency: str | None = None,
+        exclude_sellers: list[str] | None = None,
     ):
         search_filter = browse_search_filter(
             self.marketplace,
@@ -177,6 +191,7 @@ class EbayClient:
             min_price=min_price,
             max_price=max_price,
             currency=currency,
+            exclude_sellers=exclude_sellers,
         )
         return await self._api_json(
             budget,

@@ -85,6 +85,28 @@ def test_destination_postal_code_accepts_marketplace_formats(destination_zip):
     )
 
 
+def test_search_allows_a_bounded_seller_exclusion_list():
+    search = SearchRequest.model_validate(valid_search(exclude_sellers=["badSeller", "seller-2"]))
+
+    assert search.exclude_sellers == ["badSeller", "seller-2"]
+
+
+@pytest.mark.parametrize(
+    "exclude_sellers",
+    [
+        ["bad|seller"],
+        ["bad,seller"],
+        ["{seller}"],
+        ["duplicate", "duplicate"],
+        ["SellerOne", "sellerone"],
+        [f"seller-{index}" for index in range(251)],
+    ],
+)
+def test_search_rejects_invalid_or_unbounded_seller_exclusions(exclude_sellers):
+    with pytest.raises(ValidationError):
+        SearchRequest.model_validate(valid_search(exclude_sellers=exclude_sellers))
+
+
 def test_persisted_integer_budget_cannot_exceed_postgresql_integer_range():
     with pytest.raises(ValidationError):
         SearchRequest.model_validate(valid_search(max_api_calls=2_147_483_648))
