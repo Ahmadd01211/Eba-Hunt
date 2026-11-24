@@ -1,0 +1,22 @@
+{
+  "item_id": "327446274870",
+  "source_kind": "user_saved_browser_html",
+  "source_sha256": "4d21055adaec30339e40438febe1fa047483e1d6b08a88ee2c90305eedaf2d09",
+  "parsed_rows": 202,
+  "observed_row_units": 213,
+  "errors": [],
+  "earliest_observed_at_utc": "2026-11-21T23:40:30+00:00",
+  "latest_observed_at_utc": "2026-11-24T00:46:55+00:00",
+  "special_offer_rows": 159,
+  "known_price_rows": 43,
+  "chronological_descending": false,
+  "coverage_complete": false,
+  "trustworthy_lower_bound": false,
+  "has_stable_transaction_ids": false,
+  "screenshot_analytics_claim": {
+    "rows_or_orders": 203,
+    "units": 214
+  },
+  "discrepancy": "Saved native table has one fewer row and unit than the analytics screenshot; cause unverified",
+  "server_collection_verified": false
+}

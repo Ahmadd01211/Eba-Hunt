@@ -1,0 +1,16 @@
+{
+  "source": "User-supplied saved Item Purchase History.html for item327446274870",
+  "source_sha256": "4d21055adaec30339e40438febe1fa047483e1d6b08a88ee2c90305eedaf2d09",
+  "fixture_sha256": "3d51e9e2be7a69f9b31890ee9b08627671945f78548125eb917b2ebe630081ed",
+  "transformation": "Table text normalized; masked buyers redacted; all scripts, links, headers, account/session metadata and analytics panel excluded. Original untouched.",
+  "rows": 202,
+  "row_quantity_sum": 213,
+  "stable_transaction_ids": false,
+  "coverage_proven": false,
+  "pagination_controls_observed": false,
+  "limitations": [
+    "Single user-provided browser capture; no proof of automated collection authorization or full-window coverage",
+    "Source analytics screenshot says203 orders/214 units; saved table has202 rows/213 units",
+    "Normalized fixture alone does not establish compatibility with all source markup"
+  ]
+}

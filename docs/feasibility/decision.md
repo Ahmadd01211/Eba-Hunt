@@ -1,3 +1,11 @@
+# Latest offline milestone — saved history parsed
+
+The user-supplied browser HTML for listing327446274870 now parses202 rows totaling213 raw row units, with no row errors. This was checked against both the original unmodified capture and a sanitized normalized table fixture. The screenshot analytics203 orders/214 units differs; cause remains unverified. See parser-sample-evidence.md and parser-sample-evidence.json.
+
+159 special-offer prices remain unknown;43 rows have explicit USD prices. Rows are not strictly date-sorted. No stable transaction IDs or pagination controls were observed. The parser never certifies these counts as complete totals or trustworthy cross-page lower bounds. Automated server access still redirects to sign-in, so the live-MVP gate remains NO-GO.
+
+---
+
 # Latest history diagnosis — sign-in required
 
 2026-11-24 06:15 Asia/Karachi: one bounded ordinary request for discovered item287754088192 returned HTTP302 to https://signin.ebay.com/ws/eBayISAPI.dll. The destination was classified from the Location header; it was not followed. Query parameters, cookies and credentials were neither published nor forwarded. This proves that this local unauthenticated attempt is directed to sign-in; it does not prove what a signed-in account can see, whether collection is permitted, or whether pagination/coverage can be established.
