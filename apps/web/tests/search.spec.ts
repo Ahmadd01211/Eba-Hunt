@@ -54,6 +54,20 @@ test("submits seller exclusions with the search request", async ({ page }) => {
   expect(submitted?.exclude_sellers).toEqual(["badSeller", "seller-2"]);
 });
 
+test("downloads a CSV named for the current search", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/searches", (route) => route.fulfill({ status: 202, json: job("queued") }));
+  await page.route(`**/api/searches/${id}`, (route) => route.fulfill({ json: job("completed", [listing]) }));
+  await page.goto("/");
+  await page.getByLabel("Category ID").fill("11450");
+  await page.getByRole("button", { name: "Start search" }).click();
+  await expect(page.getByText("Search complete")).toBeVisible();
+  const downloadEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe(`hunt-${id}.csv`);
+});
+
 test("keeps blocked history unverified and unavailable, never zero", async ({ page }) => {
   await setup(page);
   await page.route("**/api/searches", (route) => route.fulfill({ status: 202, json: job("queued") }));

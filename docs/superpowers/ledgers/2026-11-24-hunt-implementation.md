@@ -52,3 +52,10 @@
 - **Upstream reference:** [eBay Browse field filters](https://developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html). Test fixtures validate syntax; live entitlement and behavior remain unverified.
 - **Verification (2026-11-25):** Python offline suite 251 passed; integration suite 45 passed; web unit suite 16 passed; seller-exclusion browser scenario 1 passed; OpenAPI TypeScript generation, Ruff lint/format, and production web build passed. Browse continuation retains the same seller filter under the unit fixture. The full browser suite needs a clean rerun: its dev server timed out before starting after the production build, and Docker Engine is unavailable for container rebuild and health checks.
 - **Live gate:** unchanged and BLOCKED; no live eBay request was submitted.
+
+## Phase 3.1 — evidence CSV export
+
+- **RED/GREEN:** added failing tests for incomplete, complete, untrusted and unavailable history; multi-window expansion; CSV escaping/formula safety; and the export action.
+- **Implementation:** added a download for the current search results, preserving decision-group and selected sort order. CSV contains item, decision, condition evidence, price/shipping, each history window, observed units, completeness/trust, page references and reason codes. Missing units stay blank with `unavailable`; reported untrusted values remain visible with `untrusted`. Untrusted text is escaped and spreadsheet formulas are neutralized.
+- **Scope boundary:** export includes only results returned in the selected search and does not imply complete eBay history.
+- **Verification (2026-11-25):** web unit suite 22 passed; Playwright suite 12 passed including CSV download; Next production build and TypeScript passed. Python implementation was unchanged in this slice.

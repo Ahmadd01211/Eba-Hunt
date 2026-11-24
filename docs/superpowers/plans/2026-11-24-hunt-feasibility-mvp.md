@@ -325,6 +325,17 @@ This operationalizes approved direction; it is not the missing original checklis
 
 **Phase 3:** accounts/ownership, saved searches, refreshes, immutable snapshots, comparisons, exports and analytics; depend on stable evidence schema. Preserve partial evidence in snapshots/exports; plan account isolation and safe spreadsheet exports explicitly.
 
+### Phase 3.1 — Export search evidence as CSV
+
+**Scope:** Add a client-side CSV download for the currently displayed search results in the same decision-group and sort order. Export one row per listing/evidence window, retaining item details, filter decision, conditions, price/shipping, window dates, observed units, completeness/trust, page references and reason codes. If evidence is absent, export explicit `unavailable` status and blank units; never convert unknown sales to zero. Preserve reported units marked untrustworthy with an `untrusted` status. Quote CSV fields and neutralize spreadsheet formulas in untrusted text cells. The export contains only candidates returned by this search, not a complete eBay sales history.
+
+**Files:** new `apps/web/src/lib/csv-export.ts` and test; `apps/web/src/components/ResultTable.tsx` and test; `apps/web/src/app/globals.css`; `apps/web/tests/search.spec.ts`; implementation ledger and acceptance matrix.
+
+- [x] Write failing tests for complete, incomplete, untrusted and unavailable evidence; multi-window row expansion; CSV escaping; formula neutralization; and the visible download action.
+- [x] Implement deterministic CSV serialization and an accessible download button that names the file from the current search ID.
+- [x] Verify unit, browser, type and production build checks. Keep rows in the same decision groups and preserve the original evidence labels.
+- [x] State that export contains only results returned by this search, not a complete eBay sales history.
+
 **Phase 4:** tiers/quotas, administration, full observability, hardening, load testing and production deployment. MVP already includes internal authentication/private storage/resource bounds; broader production readiness remains a separate gate.
 
 ## Self-review and handoff

@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import type { ListingResult } from "@/lib/api-types";
+import { downloadResultsCsv } from "@/lib/csv-export";
 
-type Props = { results: ListingResult[] };
+type Props = { results: ListingResult[]; searchId?: string };
 
 function reasonLabel(code: string) {
   const labels: Record<string, string> = {
@@ -67,21 +68,23 @@ function ResultGroup({ title, results }: Props & { title: string }) {
   })}</tbody></table></div></section>;
 }
 
-export function ResultTable({ results }: Props) {
+export function ResultTable({ results, searchId }: Props) {
   const [sortMode, setSortMode] = useState<SortMode>("discovery");
   const groups = [
     { title: "Verified matches", items: results.filter((result) => result.decision === "verified_match") },
     { title: "Needs review", items: results.filter((result) => result.decision === "unverified") },
     { title: "Does not match", items: results.filter((result) => result.decision === "rejected") },
   ];
+  const sortedGroups = groups.map((group) => ({ ...group, sorted: sortGroup(group.items, sortMode) }));
+  const visibleResults = sortedGroups.flatMap((group) => group.sorted);
   if (!results.length) return <div className="empty-results"><span aria-hidden="true">⌕</span><h3>No product results yet</h3><p>Start a search to see products and their sales evidence here.</p></div>;
   return <div className="results-list">
-    <div className="results-sort"><label htmlFor="results-sort">Sort results</label><select id="results-sort" value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)}>
+    <div className="results-toolbar"><div className="results-sort"><label htmlFor="results-sort">Sort results</label><select id="results-sort" value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)}>
       <option value="discovery">Recommended · discovery order</option>
       <option value="price-ascending">Price · low to high</option>
       <option value="price-descending">Price · high to low</option>
       <option value="sales-descending">Observed sales · high to low</option>
-    </select></div>
-    {groups.map((group) => <ResultGroup key={group.title} title={group.title} results={sortGroup(group.items, sortMode)} />)}
+    </select></div><button className="button button-secondary export-button" type="button" onClick={() => downloadResultsCsv(visibleResults, searchId)}>Export CSV</button></div>
+    {sortedGroups.map((group) => <ResultGroup key={group.title} title={group.title} results={group.sorted} />)}
   </div>;
 }

@@ -132,3 +132,11 @@ describe("ResultTable sorting", () => {
     expect(screen.queryByText("100 total")).not.toBeInTheDocument();
   });
 });
+
+describe("ResultTable CSV export", () => {
+  it("offers a download for the visible result set", () => {
+    render(<ResultTable results={[makeResult(27)]} searchId="job-123" />);
+
+    expect(screen.getByRole("button", { name: "Export CSV" })).toBeInTheDocument();
+  });
+});

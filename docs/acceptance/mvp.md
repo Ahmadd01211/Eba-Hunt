@@ -30,7 +30,7 @@ For the connected local stack, open `http://127.0.0.1:3000`. Add a category ID a
 | Durable job creation, idempotency and recovery | PASS offline/integration | API, outbox, recovery and queue tests |
 | Filter decisions preserve unresolved data | PASS offline | verification and workflow tests |
 | History parser, retries and evidence coverage | PASS against fixtures only | collector/parser/retry tests |
-| UI form, progress, truthful partial/unavailable results, reload and local sorting | PASS with deterministic mocks | 10 Playwright scenarios and 14 component tests in `apps/web` |
+| UI form, progress, truthful partial/unavailable results, reload, local sorting and evidence CSV export | PASS with deterministic mocks | Playwright and component suites in `apps/web`; CSV preserves coverage and trust status |
 | One-command UI walkthrough without credentials | PASS as explicit demo profile | `docker compose --profile demo up web-demo`; synthetic fixtures carry an on-screen demo banner |
 | Real category-to-history collection | BLOCKED | Phase 0 evidence does not establish authorized, stable history access or pagination |
 | Production readiness for unattended scraping | NOT VERIFIED | Requires resolved Phase 0 gate and a low-budget intended-environment acceptance |

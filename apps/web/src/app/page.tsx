@@ -59,7 +59,7 @@ export default function HomePage() {
     <section id="results" className="results-section"><div className="section-title"><div><p className="eyebrow">YOUR WORKSPACE</p><h2>Search results</h2></div>{job && <span className="job-id">Search {job.id.slice(0, 8)}</span>}</div>
       {loadingSaved && !job && <div className="loading-state">Restoring your latest search…</div>}
       {notice && <div className="notice notice-error" role="status"><span>{notice}</span><button type="button" onClick={() => job && void refresh(job.id)}>Retry</button></div>}
-      {job && <><JobProgress job={job} /><ResultTable results={job.results ?? []} /></>}
+      {job && <><JobProgress job={job} /><ResultTable results={job.results ?? []} searchId={job.id} /></>}
       {!job && !loadingSaved && <ResultTable results={[]} />}
     </section>
     <footer><span className="brand small"><span className="brand-mark">H</span><span>hunt<span className="brand-dot">.</span></span></span><p>Product research built around transparent evidence.</p><span>History availability can vary by listing.</span></footer>
