@@ -1,14 +1,22 @@
-# Latest offline milestone — saved history parsed
+# Hunt implementation and feasibility status
 
-## Current product and feasibility status — 2026-11-24
+## Current status — 2026-11-25
 
-**Phase 0 is not complete:** its live-MVP decision remains NO-GO. The saved local history check redirected to sign-in; transaction identity and complete window coverage remain unproven. The prior local Browse check did succeed for six requests, but quota, entitlements, complete pagination and deployment-server compatibility remain unverified.
+**Live eBay history remains NO-GO.** The last recorded automated purchase-history request redirected to sign-in. No server-side history response, transaction identity, stable pagination, complete-window coverage, or intended-deployment compatibility has been verified. The OAuth application credentials used for Browse do not establish history access.
 
-M1–M5 are implemented only as conditional offline product development. M4's parser adapter and M5's collector runtime use sanitized fixtures and mocked HTTP; they do not establish live collector or sold-history behavior. The collector's parser has no pagination cursor, so even a fetched page remains incomplete and no empty window becomes zero sales.
+**Conditional offline product work is substantially built:** M1–M9 cover contracts, API/worker, collector, evidence rules, persistence, UI and deterministic end-to-end acceptance. Recent completed slices add result sorting and delivery location, Browse item-price and seller-exclusion filters, and a CSV export that preserves evidence status. These prove local request construction and UI behavior under fixtures; they do not pass live eBay gates.
 
-The user-supplied browser HTML for listing327446274870 now parses202 rows totaling213 raw row units, with no row errors. This was checked against both the original unmodified capture and a sanitized normalized table fixture. The screenshot analytics203 orders/214 units differs; cause remains unverified. See parser-sample-evidence.md and parser-sample-evidence.json.
+**Latest verification (2026-11-25):** Python offline suite 251 passed; PostgreSQL/Redis integration suite 45 passed; web unit suite 22 passed; Playwright suite 12 passed; Next production build, Ruff and formatting passed. Docker Engine was unavailable, so connected containers were not rebuilt or health-checked in this run. The last container check found the collector unhealthy because its internal token was unset.
 
-159 special-offer prices remain unknown;43 rows have explicit USD prices. Rows are not strictly date-sorted. No stable transaction IDs or pagination controls were observed. The parser never certifies these counts as complete totals or trustworthy cross-page lower bounds. Automated server access still redirects to sign-in, so the live-MVP gate remains NO-GO.
+**Remaining work:** server-side saved searches/snapshots and account ownership, production deployment/hardening, a current container smoke check, and all live feasibility evidence. The existing captured HTML remains sample evidence only: its parsed counts differ from the screenshot analytics and do not prove complete sales history. See `parser-sample-evidence.md` and `parser-sample-evidence.json` for the dated sample analysis.
+
+The parser sample previously reported 202 rows and 213 raw row units, while the screenshot analytics showed 203 orders and 214 units. 159 special-offer prices remained unknown, only 43 rows had explicit USD prices, rows were not strictly date-sorted, and no stable transaction IDs or pagination controls were observed. Treat those counts as observations from the supplied capture, never as complete totals or trustworthy cross-page lower bounds.
+
+---
+
+## Historical product and feasibility status — 2026-11-24
+
+At the time of the saved sample analysis, M1–M5 were implemented only as conditional offline product development. M4's parser adapter and M5's collector runtime used sanitized fixtures and mocked HTTP; they did not establish live collector or sold-history behavior. The captured-page counts and sign-in diagnosis below are retained as historical evidence.
 
 ---
 

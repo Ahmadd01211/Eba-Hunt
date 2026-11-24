@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Prove authorized eBay feasibility, then deliver one truthful category-to-verified-results workflow while preserving existing parser work.
+**Goal:** Prove authorized eBay feasibility, then deliver a truthful category-to-evidence workflow from a fresh implementation.
 
 **Architecture:** Independently deployable FastAPI business and collector services communicate through versioned HTTP contracts. A Redis/ARQ business worker orchestrates bounded discovery and collection, PostgreSQL persists jobs and evidence, private collector storage holds temporary HTML, and Next.js polls progress/results.
 
-**Tech Stack:** Proposed Python 3.12, FastAPI/Pydantic 2, HTTPX, SQLAlchemy 2/Alembic/psycopg 3, ARQ/Redis, pytest, Next.js/TypeScript, Vitest/Testing Library, Playwright and Docker Compose. Resolve compatible dependencies and commit locks during implementation; these dependencies have not been validated here.
+**Implemented Tech Stack:** Python 3.12, FastAPI/Pydantic 2, HTTPX, SQLAlchemy 2/Alembic/asyncpg, ARQ/Redis, pytest, Next.js/TypeScript, Vitest/Testing Library, Playwright and Docker Compose. Exact versions are pinned in repository lockfiles.
 
 **Spec:** `docs/superpowers/specs/2026-11-24-hunt-mvp-design.md`.
 
@@ -14,7 +14,7 @@
 
 The user approved implementation and then confirmed that the former parser was deleted and Hunt should be built from scratch. This supersedes the source-recovery/preservation requirements below: P0-1 initializes a new repository in D:/hunt, with no invented legacy characterization suite. M4 will implement a fresh parser test-first after real authorized history samples establish its schema. No legacy import amendment is needed. The real-data compatibility, authorization, coverage and deployment-target gates remain mandatory. Keep the earlier inspection below as historical evidence, not a current description of the new project.
 
-Current implementation is Phase 0 only. After key rotation, the local OAuth, category discovery and enrichment probes succeeded (six HTTP200 requests, four candidates). A separate history access check returned HTTP302 without following the redirect. Quotas, history/parser/coverage and intended-server validation remain open; Phase1 is not yet authorized by the feasibility gates. See docs/feasibility/decision.md for current evidence.
+Current build status as of 2026-11-25: conditional offline M1–M9 are implemented; Phase 2 includes sorting, delivery, price and seller-exclusion filters; Phase 3.1 adds evidence CSV export. The live history feasibility gate remains NO-GO because the recorded purchase-history request redirected to sign-in and identity/coverage are not established. Docker Engine was unavailable during the latest UI validation, so the connected containers still need a fresh rebuild and smoke check. See `docs/feasibility/decision.md` for current evidence and the implementation ledger for verification details.
 
 ## Global Constraints
 
@@ -340,9 +340,9 @@ This operationalizes approved direction; it is not the missing original checklis
 
 ## Self-review and handoff
 
-- Coverage mapped: feasibility P0-1–4; separate services M2/M5; discovery M3; preserved parser M4; retry M5; sales truth M6; persistence/queue M2/M7; web M8; real acceptance M9. Advanced features explicitly deferred.
+- Coverage mapped: feasibility P0-1–4; separate services M2/M5; discovery M3; fresh parser M4; retry M5; sales truth M6; persistence/queue M2/M7; web M8; offline acceptance M9; filters and CSV exports through the Phase 3.1 slice. Account-owned saved searches/snapshots and production deployment remain later work.
 - Interface dependencies checked: models before services, ParsedPage before coverage, WindowEvidence reused by verifier, atomic budgets consumed by discovery/worker, web types generated from shared schema.
 - Every Review Focus condition has named tests. Unknown authorization/source/coverage never becomes a success assumption.
-- Exact legacy parser import cannot honestly be supplied before recovery; P0-1 must fill it and reconcile all proposed paths with restored source before code changes. No replacement parser is authorized.
-- No implementation, live request or passing product test is claimed by this document. Gate reports are future deliverables, not prefilled success evidence.
-- Begin at P0-1 and stop at failed gates. Native execution is recommended initially because Phase 0 evidence determines subsequent interfaces and work is tightly dependent. Review the plan before selecting native or subagent-driven implementation.
+- The user confirmed the original parser was deleted and approved a fresh build. The current parser is a fixture/sample parser; the live gate still requires authorized server retrieval, stable identity, defensible pagination and coverage evidence.
+- Offline implementation and passing tests are recorded per phase above and in the implementation ledger. They do not pass any live feasibility gate.
+- Continue from the next unchecked dependency-ordered phase item. Keep offline feature delivery moving while the live history access gate remains NO-GO; rebuild and smoke-test Docker services when Docker Engine is available.
