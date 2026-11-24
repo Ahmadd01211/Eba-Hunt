@@ -220,10 +220,12 @@ Proposed configurable defaults: 3 total attempts/page, base1s exponential cap30s
 
 **Interfaces:** `evaluate_sales(evidence: WindowEvidence, minimum: int|None, maximum: int|None) -> list[ConditionResult]`; `combine_conditions(conditions: list[ConditionResult]) -> Literal['verified_match','rejected','unverified']`. Any conclusive AND failure rejects; otherwise unresolved means unverified; all pass means verified_match. Trustworthy partial observations are lower bounds only.
 
-- [ ] Parameterize assertions: partial27/min20→pass; partial12/min20→unresolved; partial27/max20→fail; partial12/max20→unresolved; complete12/max20→pass; complete12/min20→fail; complete20/min20/max20→both pass; partial20/max20→unresolved. Null/untrustworthy observations never prove bounds. Passing a partial minimum leaves complete=false.
-- [ ] Add `test_all_enabled_conditions_must_resolve`, `test_failure_dominates_unresolved`, `test_windows_are_independent`: passing sales plus missing price stays unverified. Run `uv run pytest tests/unit/test_verification.py -v`; observe RED.
-- [ ] Implement evaluators. Early reject on conclusive failure; early match only when all enabled conditions pass. Early termination never promotes partial totals to complete.
-- [ ] Run targeted/default suites. `git add services/business-api/src/hunt_business/verification.py tests/unit/test_verification.py`; `git commit -m "feat: verify sales using conclusive evidence bounds"`.
+- [x] Parameterize assertions: partial27/min20→pass; partial12/min20→unresolved; partial27/max20→fail; partial12/max20→unresolved; complete12/max20→pass; complete12/min20→fail; complete20/min20/max20→both pass; partial20/max20→unresolved. Null/untrustworthy observations never prove bounds. Passing a partial minimum leaves complete=false. RED confirmed before implementation; all cases pass.
+- [x] Add `test_all_enabled_conditions_must_resolve`, `test_failure_dominates_unresolved`, `test_windows_are_independent`: passing sales plus missing price stays unverified. `uv run pytest tests/unit/test_verification.py -v` observed RED before implementation and GREEN after.
+- [x] Implement evaluators. Any conclusive failure rejects; any remaining unresolved condition produces unverified; a match requires all enabled conditions to pass. Partial totals remain incomplete.
+- [x] Run targeted/default suites and Ruff checks. Full default suite:219 passed,30 deselected; Ruff check and format check passed. Commit only the verification source, tests, and this plan; user-owned feasibility/config files and unrelated offline tools remain untouched.
+
+**M6 status:** Offline three-state verification logic is complete. This milestone evaluates supplied evidence only; it does not establish that eBay history can be collected online or that live sales are verified.
 
 ### M7: Durable business workflow and job API
 
