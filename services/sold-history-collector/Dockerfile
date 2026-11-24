@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-RUN pip install --no-cache-dir uv==0.13.9
+COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /uvx /bin/
 COPY pyproject.toml uv.lock ./
 COPY packages/contracts /app/packages/contracts
 COPY services/sold-history-collector /app/services/sold-history-collector

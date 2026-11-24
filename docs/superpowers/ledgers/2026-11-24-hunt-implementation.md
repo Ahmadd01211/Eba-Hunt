@@ -66,3 +66,10 @@
 - **Implementation:** added named save/load/delete controls for marketplace, category, destination, seller exclusions, price/sales bounds and budgets. Presets are stored in versioned local storage, malformed entries are ignored, and the UI states that presets stay on this device. No credentials, results or evidence are stored.
 - **Scope boundary:** these are device-local form presets only; they do not provide account ownership, cloud sync, saved result snapshots or scheduled refreshes.
 - **Verification (2026-11-25):** web unit suite 28 passed; Playwright suite 13 passed including save/reload/restore/delete; Next production build and TypeScript passed. Rebuilt web and synthetic-demo images; the demo container is healthy at `http://127.0.0.1:3001` and displays its no-live-requests banner. API/worker/collector image builds stalled at the pinned `uv` package download, so the connected app stack is not yet running.
+
+## Phase 4.1 — Python container build and local smoke
+
+- **Cause/fix:** Docker builds stalled installing the pinned `uv` package from PyPI. Replaced the pip install step in the API and collector Dockerfiles with the same versioned binary copied from Astral's official uv image, matching [Astral's Docker guidance](https://docs.astral.sh/uv/guides/integration/docker/).
+- **Verification:** API, worker and collector images built successfully from the locked workspace; the full Compose stack started. API `/health/ready`, connected web `:3000`, and synthetic demo `:3001` each returned HTTP 200; all seven services report healthy.
+- **Runtime credential:** generated a fresh random internal collector token for this local runtime only and cleared it from the launching process afterward. It was not written to `.env`; a future Compose recreation needs an operator-configured durable local token.
+- **Scope boundary:** no search was submitted and no live eBay request was made. The demo banner explicitly states it uses sample data only.

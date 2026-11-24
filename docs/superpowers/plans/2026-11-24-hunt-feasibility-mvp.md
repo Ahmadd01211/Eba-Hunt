@@ -14,7 +14,7 @@
 
 The user approved implementation and then confirmed that the former parser was deleted and Hunt should be built from scratch. This supersedes the source-recovery/preservation requirements below: P0-1 initializes a new repository in D:/hunt, with no invented legacy characterization suite. M4 will implement a fresh parser test-first after real authorized history samples establish its schema. No legacy import amendment is needed. The real-data compatibility, authorization, coverage and deployment-target gates remain mandatory. Keep the earlier inspection below as historical evidence, not a current description of the new project.
 
-Current build status as of 2026-11-25: conditional offline M1–M9 are implemented; Phase 2 includes sorting, delivery, price and seller-exclusion filters; Phase 3.1 adds evidence CSV export; Phase 3.2 adds browser-local search presets. The live history feasibility gate remains NO-GO because the recorded purchase-history request redirected to sign-in and identity/coverage are not established. Docker Engine was unavailable during the latest check, so connected containers still need a fresh rebuild and smoke check. See `docs/feasibility/decision.md` for current evidence and the implementation ledger for verification details.
+Current build status as of 2026-11-25: conditional offline M1–M9 are implemented; Phase 2 includes sorting, delivery, price and seller-exclusion filters; Phase 3.1 adds evidence CSV export; Phase 3.2 adds browser-local search presets. The live history feasibility gate remains NO-GO because the recorded purchase-history request redirected to sign-in and identity/coverage are not established. The connected local stack is now healthy after rebuilding all images; a temporary local-only collector token was generated at runtime and was not written to `.env`. See `docs/feasibility/decision.md` for current evidence and the implementation ledger for verification details.
 
 ## Global Constraints
 
@@ -347,6 +347,15 @@ This operationalizes approved direction; it is not the missing original checklis
 - [x] Verify unit, browser, TypeScript and production build checks. Do not store API credentials or result/evidence data in these presets.
 
 **Phase 4:** tiers/quotas, administration, full observability, hardening, load testing and production deployment. MVP already includes internal authentication/private storage/resource bounds; broader production readiness remains a separate gate.
+
+### Phase 4.1 — Use the pinned uv binary in Python containers
+
+**Reason:** Local API/worker/collector image builds stalled while pip downloaded `uv==0.13.9`. Replace that installation step in the two Python Dockerfiles with the same pinned uv version from Astral's official Docker image; preserve lockfile-driven dependency installation.
+
+**Files:** `services/business-api/Dockerfile`, `services/sold-history-collector/Dockerfile`, implementation ledger.
+
+- [x] Build business API, worker and collector images from the Dockerfiles; verify the pinned image fetch and frozen workspace installation complete.
+- [x] Start the connected stack, check readiness and web HTTP responses; do not submit a live eBay search as part of this smoke test.
 
 ## Self-review and handoff
 
