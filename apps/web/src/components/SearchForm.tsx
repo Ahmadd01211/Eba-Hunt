@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { ApiError, createSearch, getCategories } from "@/lib/api";
 import type { CategoryNode, JobView, SearchRequest } from "@/lib/api-types";
+import { deleteSearchPreset, readSearchPresets, saveSearchPreset, type SearchPreset } from "@/lib/search-presets";
 
 type SearchFormProps = { onCreated: (job: JobView) => void };
 
@@ -35,9 +36,15 @@ export function SearchForm({ onCreated }: SearchFormProps) {
   const [minSales, setMinSales] = useState("");
   const [maxSales, setMaxSales] = useState("");
   const [categories, setCategories] = useState<CategoryNode[]>([]);
+  const [presets, setPresets] = useState<SearchPreset[]>([]);
+  const [presetName, setPresetName] = useState("");
+  const [selectedPreset, setSelectedPreset] = useState("");
+  const [presetMessage, setPresetMessage] = useState("");
   const [categoryError, setCategoryError] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => setPresets(readSearchPresets()), []);
 
   useEffect(() => {
     let active = true;
@@ -83,10 +90,61 @@ export function SearchForm({ onCreated }: SearchFormProps) {
     } finally { setSubmitting(false); }
   }
 
+  function currentPresetValues() {
+    return { marketplace, categoryId, zip, currency, depth, calls, sellerExclusions, minPrice, maxPrice, days, minSales, maxSales };
+  }
+
+  function savePreset() {
+    const saved = saveSearchPreset(presetName, currentPresetValues());
+    if (!saved) { setPresetMessage("Could not save this preset. Check the name or remove a preset first."); return; }
+    setPresets(saved);
+    const savedName = presetName.trim();
+    setSelectedPreset(savedName);
+    setPresetMessage("Saved on this device.");
+  }
+
+  function loadPreset() {
+    const preset = presets.find((entry) => entry.name === selectedPreset);
+    if (!preset) return;
+    const values = preset.values;
+    setMarketplace(values.marketplace);
+    setCategoryId(values.categoryId);
+    setZip(values.zip);
+    setCurrency(values.currency);
+    setDepth(values.depth);
+    setCalls(values.calls);
+    setSellerExclusions(values.sellerExclusions);
+    setMinPrice(values.minPrice);
+    setMaxPrice(values.maxPrice);
+    setDays(values.days);
+    setMinSales(values.minSales);
+    setMaxSales(values.maxSales);
+    setPresetMessage(`Loaded ${preset.name}.`);
+  }
+
+  function removePreset() {
+    if (!selectedPreset) return;
+    const remaining = deleteSearchPreset(selectedPreset);
+    setPresets(remaining);
+    setSelectedPreset("");
+    setPresetMessage("Preset removed from this device.");
+  }
+
   const flatCategories = flattenCategories(categories);
   return (
     <form className="search-form" onSubmit={submit} aria-label="Search settings">
       <div className="form-intro"><div><p className="eyebrow">SEARCH SETTINGS</p><h2>Find products by sales velocity</h2></div><span className="safe-note">Evidence is shown with its coverage</span></div>
+      <section className="search-presets" aria-label="Saved search presets">
+        <div className="preset-controls">
+          <label>Preset name<input value={presetName} onChange={(event) => setPresetName(event.target.value)} maxLength={40} placeholder="e.g. Trading cards" /></label>
+          <button type="button" onClick={savePreset}>Save preset</button>
+          <label>Saved presets<select aria-label="Saved presets" value={selectedPreset} onChange={(event) => setSelectedPreset(event.target.value)}><option value="">Choose a preset</option>{presets.map((preset) => <option key={preset.name} value={preset.name}>{preset.name}</option>)}</select></label>
+          <button type="button" onClick={loadPreset} disabled={!selectedPreset}>Load preset</button>
+          <button type="button" className="preset-remove" onClick={removePreset} disabled={!selectedPreset}>Delete preset</button>
+        </div>
+        <p>Saved on this device only; presets do not sync to an account.</p>
+        {presetMessage && <span className="preset-message" role="status">{presetMessage}</span>}
+      </section>
       <div className="form-grid">
         <label>Marketplace<select value={marketplace} onChange={(event) => { const nextMarketplace = event.target.value; const defaults = marketplaceDefaults[nextMarketplace]; setMarketplace(nextMarketplace); setCategoryId(""); setZip(defaults.postalCode); setCurrency(defaults.currency); }}><option value="EBAY_US">United States</option><option value="EBAY_GB">United Kingdom</option><option value="EBAY_CA">Canada</option><option value="EBAY_AU">Australia</option></select></label>
         <label>Category ID<input list="category-options" value={categoryId} onChange={(event) => setCategoryId(event.target.value)} inputMode="numeric" placeholder="Choose or enter an ID" required /><datalist id="category-options">{flatCategories.filter((category) => category.leaf).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</datalist>{categoryError && <span className="field-note">{categoryError}</span>}</label>

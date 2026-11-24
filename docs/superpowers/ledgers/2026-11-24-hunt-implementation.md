@@ -59,3 +59,10 @@
 - **Implementation:** added a download for the current search results, preserving decision-group and selected sort order. CSV contains item, decision, condition evidence, price/shipping, each history window, observed units, completeness/trust, page references and reason codes. Missing units stay blank with `unavailable`; reported untrusted values remain visible with `untrusted`. Untrusted text is escaped and spreadsheet formulas are neutralized.
 - **Scope boundary:** export includes only results returned in the selected search and does not imply complete eBay history.
 - **Verification (2026-11-25):** web unit suite 22 passed; Playwright suite 12 passed including CSV download; Next production build and TypeScript passed. Python implementation was unchanged in this slice.
+
+## Phase 3.2 — browser-local search presets
+
+- **RED/GREEN:** added failing storage and form tests for versioned persistence, malformed records, case-insensitive replacement, 20-preset cap, delete, and restoring all search settings.
+- **Implementation:** added named save/load/delete controls for marketplace, category, destination, seller exclusions, price/sales bounds and budgets. Presets are stored in versioned local storage, malformed entries are ignored, and the UI states that presets stay on this device. No credentials, results or evidence are stored.
+- **Scope boundary:** these are device-local form presets only; they do not provide account ownership, cloud sync, saved result snapshots or scheduled refreshes.
+- **Verification (2026-11-25):** web unit suite 28 passed; Playwright suite 13 passed including save/reload/restore; Next production build and TypeScript passed.

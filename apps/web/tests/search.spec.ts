@@ -68,6 +68,42 @@ test("downloads a CSV named for the current search", async ({ page }) => {
   expect(download.suggestedFilename()).toBe(`hunt-${id}.csv`);
 });
 
+test("saves search presets locally and restores them after reload", async ({ page }) => {
+  await setup(page);
+  await page.goto("/");
+  await page.getByLabel("Preset name").fill("Cards");
+  await page.getByLabel("Marketplace").selectOption("EBAY_GB");
+  await page.getByLabel("Category ID").fill("11450");
+  await page.getByLabel("Exclude eBay sellers").fill("seller-one, seller-two");
+  await page.getByLabel("Minimum item price").fill("10");
+  await page.getByLabel("Maximum item price").fill("40");
+  await page.getByLabel("Sales window").selectOption("15");
+  await page.getByLabel("Minimum sales").fill("3");
+  await page.getByLabel("Maximum sales").fill("8");
+  await page.getByLabel("Candidate limit").fill("12");
+  await page.getByLabel("API call budget").fill("30");
+  await page.getByRole("button", { name: "Save preset" }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved on this device.");
+  await page.reload();
+  await page.getByLabel("Saved presets").selectOption("Cards");
+  await page.getByRole("button", { name: "Load preset" }).click();
+  await expect(page.getByLabel("Category ID")).toHaveValue("11450");
+  await expect(page.getByLabel("Ship-to postal / ZIP code")).toHaveValue("SW1A 1AA");
+  await expect(page.getByLabel("Exclude eBay sellers")).toHaveValue("seller-one, seller-two");
+  await expect(page.getByLabel("Minimum item price")).toHaveValue("10");
+  await expect(page.getByLabel("Maximum item price")).toHaveValue("40");
+  await expect(page.getByLabel("Sales window")).toHaveValue("15");
+  await expect(page.getByLabel("Minimum sales")).toHaveValue("3");
+  await expect(page.getByLabel("Maximum sales")).toHaveValue("8");
+  await expect(page.getByLabel("Candidate limit")).toHaveValue("12");
+  await expect(page.getByLabel("API call budget")).toHaveValue("30");
+  await expect(page.getByText("Saved on this device only; presets do not sync to an account.")).toBeVisible();
+  await page.getByRole("button", { name: "Delete preset" }).click();
+  await expect(page.getByRole("status")).toHaveText("Preset removed from this device.");
+  await page.reload();
+  await expect(page.getByLabel("Saved presets").locator("option", { hasText: "Cards" })).toHaveCount(0);
+});
+
 test("keeps blocked history unverified and unavailable, never zero", async ({ page }) => {
   await setup(page);
   await page.route("**/api/searches", (route) => route.fulfill({ status: 202, json: job("queued") }));

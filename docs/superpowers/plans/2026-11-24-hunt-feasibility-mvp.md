@@ -14,7 +14,7 @@
 
 The user approved implementation and then confirmed that the former parser was deleted and Hunt should be built from scratch. This supersedes the source-recovery/preservation requirements below: P0-1 initializes a new repository in D:/hunt, with no invented legacy characterization suite. M4 will implement a fresh parser test-first after real authorized history samples establish its schema. No legacy import amendment is needed. The real-data compatibility, authorization, coverage and deployment-target gates remain mandatory. Keep the earlier inspection below as historical evidence, not a current description of the new project.
 
-Current build status as of 2026-11-25: conditional offline M1–M9 are implemented; Phase 2 includes sorting, delivery, price and seller-exclusion filters; Phase 3.1 adds evidence CSV export. The live history feasibility gate remains NO-GO because the recorded purchase-history request redirected to sign-in and identity/coverage are not established. Docker Engine was unavailable during the latest UI validation, so the connected containers still need a fresh rebuild and smoke check. See `docs/feasibility/decision.md` for current evidence and the implementation ledger for verification details.
+Current build status as of 2026-11-25: conditional offline M1–M9 are implemented; Phase 2 includes sorting, delivery, price and seller-exclusion filters; Phase 3.1 adds evidence CSV export; Phase 3.2 adds browser-local search presets. The live history feasibility gate remains NO-GO because the recorded purchase-history request redirected to sign-in and identity/coverage are not established. Docker Engine was unavailable during the latest check, so connected containers still need a fresh rebuild and smoke check. See `docs/feasibility/decision.md` for current evidence and the implementation ledger for verification details.
 
 ## Global Constraints
 
@@ -335,6 +335,16 @@ This operationalizes approved direction; it is not the missing original checklis
 - [x] Implement deterministic CSV serialization and an accessible download button that names the file from the current search ID.
 - [x] Verify unit, browser, type and production build checks. Keep rows in the same decision groups and preserve the original evidence labels.
 - [x] State that export contains only results returned by this search, not a complete eBay sales history.
+
+### Phase 3.2 — Save search presets in this browser
+
+**Scope:** Let the user save and reload named search settings on the current browser using a versioned local-storage record. Include marketplace, category, destination, seller exclusions, price/sales bounds and request budgets. Provide clear load/delete actions, safe parsing, duplicate-name replacement and a 20-preset cap. Label these as device-local; this does not create server-side accounts, synchronization, ownership, or saved result snapshots.
+
+**Files:** new `apps/web/src/lib/search-presets.ts` and test; `apps/web/src/components/SearchForm.tsx` and test; `apps/web/src/app/globals.css`; `apps/web/tests/search.spec.ts`; implementation ledger and acceptance matrix.
+
+- [x] Write failing tests for versioned read/write, malformed stored data, case-insensitive name replacement, 20-item cap and restoring every search setting.
+- [x] Add accessible save/load/delete controls with a visible “saved on this device” explanation.
+- [x] Verify unit, browser, TypeScript and production build checks. Do not store API credentials or result/evidence data in these presets.
 
 **Phase 4:** tiers/quotas, administration, full observability, hardening, load testing and production deployment. MVP already includes internal authentication/private storage/resource bounds; broader production readiness remains a separate gate.
 
