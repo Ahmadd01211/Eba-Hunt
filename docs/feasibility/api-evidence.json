@@ -1,28 +1,73 @@
 {
-  "status": "blocked",
-  "request_count": 1,
-  "items": [],
-  "reason_codes": [
-    "access_denied"
+  "status": "observed",
+  "request_count": 6,
+  "items": [
+    {
+      "item_id": "v1|287754088192|0",
+      "category_id": "200",
+      "legacy_item_id": "287754088192"
+    },
+    {
+      "item_id": "v1|168839632291|468086102060",
+      "category_id": "200"
+    },
+    {
+      "item_id": "v1|237180924812|0",
+      "category_id": "200"
+    },
+    {
+      "item_id": "v1|336909122295|0",
+      "category_id": "200"
+    }
   ],
-  "capabilities": {},
-  "category_ids": [],
-  "discovery": false,
-  "enrichment": false,
+  "reason_codes": [
+    "candidate_depth_reached"
+  ],
+  "capabilities": {
+    "price": "observed",
+    "shippingOptions": "observed",
+    "localizedAspects": "observed",
+    "seller": "observed",
+    "estimatedAvailabilities": "observed"
+  },
+  "category_ids": [
+    "200"
+  ],
+  "discovery": true,
+  "enrichment": true,
   "quota_verified": false,
   "truncated": true,
   "marketplace": "EBAY_US",
-  "captured_at": "2026-11-24T01:02:24.526683+00:00",
+  "captured_at": "2026-11-24T01:08:38.779253+00:00",
   "calls": [
     {
       "path": "/identity/v1/oauth2/token",
-      "status": 401
+      "status": 200
+    },
+    {
+      "path": "/commerce/taxonomy/v1/get_default_category_tree_id",
+      "status": 200
+    },
+    {
+      "path": "/commerce/taxonomy/v1/category_tree/0/get_category_subtree",
+      "status": 200
+    },
+    {
+      "path": "/buy/browse/v1/item_summary/search",
+      "status": 200
+    },
+    {
+      "path": "/buy/browse/v1/item_summary/search",
+      "status": 200
+    },
+    {
+      "path": "/buy/browse/v1/item/v1%7C287754088192%7C0",
+      "status": 200
     }
   ],
-  "oauth_error": "invalid_client",
   "live": true,
   "target": "local-windows-access-check",
-  "source_revision": "18ab2a95f64ba2ecf028ff7bff72cc836258469c",
+  "source_revision": "09a2a0346f3104d11de22e32c3d722b6433e8211",
   "scope": "category200:history-unproven",
   "current": true,
   "evidence_refs": [

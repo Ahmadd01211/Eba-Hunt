@@ -1,3 +1,15 @@
+# Latest result — rotated keys accepted
+
+2026-11-24 06:08 Asia/Karachi: the rotated private credentials successfully minted an Application token. Six total requests returned HTTP200: OAuth, marketplace taxonomy tree, category200 subtree, two category-only search pages and one item-detail request. Four unique candidates were observed; price, shippingOptions, localizedAspects, seller and estimatedAvailabilities were present in the enriched sample. Candidate depth stopped discovery deliberately. This establishes a bounded local API success, not universal field support, verified account quotas or deployment-server compatibility.
+
+One ordinary purchaseHistory access check on discovered item287754088192 returned HTTP302. The redirect was not followed. No history body or transaction evidence was collected; observed units remain null. Parser compatibility, stable transaction identity, coverage, permitted collection scope and intended-server feasibility remain unproven. Full live-MVP decision remains NO-GO; the credential blocker is resolved.
+
+Latest sanitized reports: api-evidence.json and history-evidence.json. No secret values or tokens were printed or committed.
+
+---
+
+## Historical observations below (superseded where noted)
+
 # Phase 0 decision — NO-GO for live MVP
 
 Updated 2026-11-24. Implementation has started; the MVP is not complete.

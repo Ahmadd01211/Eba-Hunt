@@ -1,5 +1,7 @@
 # API evidence and sources
 
+Latest 2026-11-24 06:08 Asia/Karachi: rotated keys succeeded; all six bounded API requests returned HTTP200, four unique candidates were discovered and one enriched. See api-evidence.json and the latest section of decision.md. Earlier failure descriptions below are historical; quotas and intended-server compatibility remain unverified.
+
 Live results are in api-evidence.json and decision.md. Both local token attempts returned HTTP401; the second safely identified invalid_client. No actual category/discovery/enrichment payload has been collected. Synthetic fixtures exercise the diagnostic implementation only; they do not establish present eBay compatibility, field availability, pagination or quota.
 
 Official references consulted 2026-11-24:

@@ -14,7 +14,7 @@
 
 The user approved implementation and then confirmed that the former parser was deleted and Hunt should be built from scratch. This supersedes the source-recovery/preservation requirements below: P0-1 initializes a new repository in D:/hunt, with no invented legacy characterization suite. M4 will implement a fresh parser test-first after real authorized history samples establish its schema. No legacy import amendment is needed. The real-data compatibility, authorization, coverage and deployment-target gates remain mandatory. Keep the earlier inspection below as historical evidence, not a current description of the new project.
 
-Current implementation is Phase 0 only. The local live OAuth probe returned HTTP401/invalid_client; category discovery, history access and Phase 1 remain blocked. See docs/feasibility/decision.md for exact status and next steps.
+Current implementation is Phase 0 only. After key rotation, the local OAuth, category discovery and enrichment probes succeeded (six HTTP200 requests, four candidates). A separate history access check returned HTTP302 without following the redirect. Quotas, history/parser/coverage and intended-server validation remain open; Phase1 is not yet authorized by the feasibility gates. See docs/feasibility/decision.md for current evidence.
 
 ## Global Constraints
 
