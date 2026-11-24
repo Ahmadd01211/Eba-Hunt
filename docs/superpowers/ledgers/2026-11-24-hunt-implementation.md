@@ -36,3 +36,11 @@
 - **Implementation:** validated postal values in the shared contract; added the Browse `deliveryCountry` plus `deliveryPostalCode` filter and `X-EBAY-C-ENDUSERCTX` contextual location for EBAY_US/GB/CA/AU; reject other marketplaces at the search boundary; reapply the location filter on continuation requests and reject mismatched filter continuations. Marketplace changes update example postal code and currency defaults in the form.
 - **Verification:** Python default suite 238 passed/47 deselected; PostgreSQL/Redis integration suite 45 passed; web component tests 14 passed; Playwright 10 passed; Next production build passed; demo Docker image rebuilt and healthy; Ruff and formatter passed. Pagination continuation is covered in all four supported marketplaces.
 - **Live gate:** unchanged and BLOCKED. The feature proves request construction under fixtures, not delivery filter entitlements or sold-history access against eBay.
+
+## M3 follow-up — Browse-side inclusive price filters
+
+- **RED:** parameterized Browse request tests failed because only delivery location was sent; min/max item-price bounds were applied after candidates arrived.
+- **Implementation:** forwarded inclusive minimum/maximum prices and the selected currency to Browse using eBay's documented `price:[lower..upper]` forms (`[lower]` for lower-only and `[..upper]` for upper-only). Preserved delivery country/postal and contextual-location filters. The same full filter is validated on a continuation link, and each subsequent request is rebuilt from the validated search inputs. Local price prefilter remains active.
+- **Upstream reference:** eBay Buy API Field Filters and Browse search references are recorded in the implementation plan. Fixture coverage does not verify live entitlement or response behavior.
+- **Verification:** Python default suite 242 passed/47 deselected; PostgreSQL/Redis integration suite 45 passed; web component suite 14 passed; Playwright 10 passed; Next production build passed; Ruff and formatter passed. Rebuilt and restarted API and worker; API `/health/ready` and both web ports returned HTTP 200. Collector remains unhealthy because its internal token is unset.
+- **Live gate:** still BLOCKED; no eBay Browse or purchase-history request was submitted for this feature.

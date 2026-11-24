@@ -255,6 +255,55 @@ async def test_search_applies_marketplace_delivery_postal_filter(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "minimum,maximum,marketplace,postal_code,currency,expected_filter",
+    [
+        (
+            "10.00",
+            "50.00",
+            "EBAY_US",
+            "10001",
+            "USD",
+            "deliveryCountry:US,deliveryPostalCode:10001,price:[10.00..50.00],priceCurrency:USD",
+        ),
+        (
+            "10.00",
+            None,
+            "EBAY_GB",
+            "SW1A 1AA",
+            "GBP",
+            "deliveryCountry:GB,deliveryPostalCode:SW1A 1AA,price:[10.00],priceCurrency:GBP",
+        ),
+        (
+            None,
+            "50.00",
+            "EBAY_CA",
+            "M5V 3L9",
+            "CAD",
+            "deliveryCountry:CA,deliveryPostalCode:M5V 3L9,price:[..50.00],priceCurrency:CAD",
+        ),
+    ],
+)
+async def test_search_applies_inclusive_price_filter_with_currency(
+    minimum, maximum, marketplace, postal_code, currency, expected_filter
+):
+    upstream = BrowseFixture()
+    search_request = request(
+        minimum=minimum,
+        maximum=maximum,
+        marketplace=marketplace,
+        destination_zip=postal_code,
+        currency=currency,
+    )
+    async with client(upstream, marketplace=marketplace, destination_zip=postal_code) as ebay:
+        await discover(search_request, Budget(30), ebay)
+
+    searches = [req for req in upstream.requests if req.url.path.endswith("/search")]
+    assert searches
+    assert all(req.url.params["filter"] == expected_filter for req in searches)
+
+
+@pytest.mark.asyncio
 async def test_unsupported_marketplace_fails_before_search_request():
     upstream = BrowseFixture()
     async with client(upstream, marketplace="EBAY_DE") as ebay:
@@ -262,6 +311,18 @@ async def test_unsupported_marketplace_fails_before_search_request():
             await ebay.search_category(Budget(10), "100", 10, 0)
 
     assert not [req for req in upstream.requests if req.url.path.endswith("/search")]
+
+
+@pytest.mark.asyncio
+async def test_discovery_reports_unsupported_marketplace_without_api_calls():
+    upstream = BrowseFixture()
+    budget = Budget(10)
+    async with client(upstream, marketplace="EBAY_DE") as ebay:
+        result = await discover(request(marketplace="EBAY_DE"), budget, ebay)
+
+    assert result.truncated is True
+    assert "unsupported_marketplace" in result.reason_codes
+    assert budget.calls == 0
 
 
 @pytest.mark.asyncio
@@ -338,11 +399,11 @@ async def test_approximate_total_without_next_does_not_issue_extra_calls():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "bad_next,bad_metadata,wrong_filter",
-    [(True, False, False), (False, True, False), (False, False, True)],
+    "bad_next,bad_metadata,wrong_filter,minimum",
+    [(True, False, False, None), (False, True, False, None), (False, False, True, "10.00")],
 )
 async def test_untrusted_continuation_or_page_metadata_is_rejected(
-    bad_next, bad_metadata, wrong_filter
+    bad_next, bad_metadata, wrong_filter, minimum
 ):
     upstream = BrowseFixture(
         continuation=True,
@@ -352,7 +413,7 @@ async def test_untrusted_continuation_or_page_metadata_is_rejected(
         single_leaf=True,
     )
     async with client(upstream) as ebay:
-        result = await discover(request(), Budget(30), ebay)
+        result = await discover(request(minimum=minimum), Budget(30), ebay)
 
     searches = [req for req in upstream.requests if req.url.path.endswith("/search")]
     assert len(searches) == 1

@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from hunt_contracts.models import Listing, SearchRequest
 from pydantic import ValidationError
 
-from hunt_business.ebay import ApiBudgetExhausted, EbayApiError, EbayClient, browse_delivery_filter
+from hunt_business.ebay import ApiBudgetExhausted, EbayApiError, EbayClient, browse_search_filter
 
 PAGE_SIZE = 200
 MAX_RESULTS_PER_CATEGORY = 10_000
@@ -42,6 +42,18 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
             result.reason_codes.append(reason)
 
     try:
+        expected_filter = browse_search_filter(
+            request.marketplace,
+            request.destination_zip,
+            min_price=request.min_price,
+            max_price=request.max_price,
+            currency=request.currency,
+        )
+    except EbayApiError as error:
+        stop(error.reason_code)
+        return result
+
+    try:
         tree_id = await client.category_tree_id(request_budget)
         root = await client.category_subtree(request_budget, tree_id, request.category_id)
         leaves = _leaf_ids(root, stop)
@@ -53,7 +65,15 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
                 if len(seen) >= request.candidate_depth:
                     stop("candidate_depth_reached")
                     break
-                page = await client.search_category(request_budget, category_id, page_size, offset)
+                page = await client.search_category(
+                    request_budget,
+                    category_id,
+                    page_size,
+                    offset,
+                    min_price=request.min_price,
+                    max_price=request.max_price,
+                    currency=request.currency,
+                )
                 rows = page.get("itemSummaries")
                 if (
                     not isinstance(rows, list)
@@ -71,9 +91,7 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
                         category_id=category_id,
                         limit=page_size,
                         offset=offset,
-                        expected_filter=browse_delivery_filter(
-                            request.marketplace, request.destination_zip
-                        ),
+                        expected_filter=expected_filter,
                     )
                 except (TypeError, ValueError):
                     stop("pagination_inconsistent")

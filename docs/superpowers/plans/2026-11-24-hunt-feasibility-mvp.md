@@ -299,6 +299,16 @@ This operationalizes approved direction; it is not the missing original checklis
 
 **Next:** other Phase 2 filters and live capability-dependent features remain gated by eBay history authorization/availability, parser identity/pagination/coverage evidence, and the intended live deployment target. The current hosted history route still requires a sign-in redirect, so this slice does not advance the live feasibility gate.
 
+### M3 follow-up — apply item-price bounds at Browse API
+
+**Status:** Implemented as an offline request-construction correction on 2026-11-24. When a minimum or maximum item price is set, the Browse request now includes eBay's inclusive `price` range and matching `priceCurrency`, while retaining the existing local prefilter as a second check. Requests without price bounds do not send a price filter. eBay documents lower-only syntax as `price:[10]`, upper-only as `price:[..50]`, and the required currency companion ([field filters](https://developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html), [Browse search](https://developer.ebay.com/develop/api/buy/browse_api/item/search)). No live request entitlement is claimed.
+
+**Files:** `services/business-api/src/hunt_business/{ebay.py,discovery.py}`, `tests/unit/test_discovery.py`, and the implementation ledger.
+
+- [x] Write parameterized failing request tests for lower/upper/both bounds and USD/GBP/CAD marketplaces; verify the delivered location stays in the combined filter.
+- [x] Pass validated price bounds/currency into the Browse client, build the documented filter format, and compare all active filters on continuation URLs before rebuilding each page request with the same parameters.
+- [x] Keep local inclusive prefilter checks; run targeted and full offline/integration suites, lint, and rebuild the connected API container.
+
 **Phase 3:** accounts/ownership, saved searches, refreshes, immutable snapshots, comparisons, exports and analytics; depend on stable evidence schema. Preserve partial evidence in snapshots/exports; plan account isolation and safe spreadsheet exports explicitly.
 
 **Phase 4:** tiers/quotas, administration, full observability, hardening, load testing and production deployment. MVP already includes internal authentication/private storage/resource bounds; broader production readiness remains a separate gate.

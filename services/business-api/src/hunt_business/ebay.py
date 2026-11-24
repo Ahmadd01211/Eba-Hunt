@@ -6,6 +6,7 @@ import asyncio
 import re
 import time
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any, Self
 from urllib.parse import quote
 
@@ -38,6 +39,31 @@ def browse_delivery_filter(marketplace: str, destination_zip: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9 -]{0,18}[A-Za-z0-9])?", destination_zip):
         raise EbayApiError("invalid_destination_postal_code")
     return f"deliveryCountry:{country},deliveryPostalCode:{destination_zip}"
+
+
+def browse_search_filter(
+    marketplace: str,
+    destination_zip: str,
+    *,
+    min_price: Decimal | None = None,
+    max_price: Decimal | None = None,
+    currency: str | None = None,
+) -> str:
+    filters = [browse_delivery_filter(marketplace, destination_zip)]
+    if min_price is None and max_price is None:
+        return ",".join(filters)
+    if currency is None or not re.fullmatch(r"[A-Z]{3}", currency):
+        raise EbayApiError("invalid_price_currency")
+    lower = format(min_price, "f") if min_price is not None else None
+    upper = format(max_price, "f") if max_price is not None else None
+    if lower is not None and upper is not None:
+        price_range = f"[{lower}..{upper}]"
+    elif lower is not None:
+        price_range = f"[{lower}]"
+    else:
+        price_range = f"[..{upper}]"
+    filters.extend((f"price:{price_range}", f"priceCurrency:{currency}"))
+    return ",".join(filters)
 
 
 class ApiBudget:
@@ -134,8 +160,24 @@ class EbayClient:
             params={},
         )
 
-    async def search_category(self, budget, category_id: str, limit: int, offset: int):
-        delivery_filter = browse_delivery_filter(self.marketplace, self.destination_zip)
+    async def search_category(
+        self,
+        budget,
+        category_id: str,
+        limit: int,
+        offset: int,
+        *,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+        currency: str | None = None,
+    ):
+        search_filter = browse_search_filter(
+            self.marketplace,
+            self.destination_zip,
+            min_price=min_price,
+            max_price=max_price,
+            currency=currency,
+        )
         return await self._api_json(
             budget,
             "GET",
@@ -144,7 +186,7 @@ class EbayClient:
                 "category_ids": category_id,
                 "limit": limit,
                 "offset": offset,
-                "filter": delivery_filter,
+                "filter": search_filter,
             },
         )
 
