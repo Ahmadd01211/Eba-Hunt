@@ -1,0 +1,285 @@
+# Hunt Feasibility and End-to-End MVP Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Prove authorized eBay feasibility, then deliver one truthful category-to-verified-results workflow while preserving existing parser work.
+
+**Architecture:** Independently deployable FastAPI business and collector services communicate through versioned HTTP contracts. A Redis/ARQ business worker orchestrates bounded discovery and collection, PostgreSQL persists jobs and evidence, private collector storage holds temporary HTML, and Next.js polls progress/results.
+
+**Tech Stack:** Proposed Python 3.12, FastAPI/Pydantic 2, HTTPX, SQLAlchemy 2/Alembic/psycopg 3, ARQ/Redis, pytest, Next.js/TypeScript, Vitest/Testing Library, Playwright and Docker Compose. Resolve compatible dependencies and commit locks during implementation; these dependencies have not been validated here.
+
+**Spec:** `docs/superpowers/specs/2026-11-24-hunt-mvp-design.md`.
+
+## Global Constraints
+
+- Never present partial observed sales as complete totals.
+- Never treat unavailable history as zero sales.
+- Never classify a listing as a verified match while an enabled condition remains unresolved.
+- Permit conclusive filter decisions using trustworthy observed sales bounds.
+- Respect user-selected candidate depth and configured API budgets.
+- Do not automatically partition category searches in the initial release.
+- Do not bypass eBay access restrictions or rate limits.
+- Keep the two backend services independently deployable.
+- Test the parser against real, authorized data before claiming production compatibility.
+- Preserve existing parser source and fixtures. Characterize legacy behavior; write failing tests for changes without deleting legacy code to satisfy TDD.
+- Never commit credentials, cookies, private HTML or real customer information.
+
+## Review Focus
+
+1. Duplicate rows across pages/retries must not inflate observed units: P0-3, M4, M5.
+2. Ambiguous dates/timezones or quantities must make affected evidence unresolved: P0-3, M4.
+3. HTTP 200 challenges/login/changed markup must not become empty successful history: P0-3, M4, M5.
+4. Missing fields, currency mismatches and unsupported enabled filters cannot silently pass: P0-2, M3, M6.
+5. Redelivery, process death and deadlines must preserve evidence and budgets: M2, M5, M7.
+
+## Inspected state and limits of this plan
+
+On 2026-11-24, `D:/hunt` contained only `.env` (162 bytes) and `.env.example` (574 bytes). There is no `.git`, parser, test suite or application manifest at that location. `git -C D:/hunt status --short` returned “not a git repository”. Credentials were not read. No live eBay request or product test was run. Local Python 3.12.10, Node 24.15.0 and Git 2.51.0 were observed; Docker/dependency readiness was not verified.
+
+The referenced conversation confirms the MVP direction and visible decisions 39–42; it does not expose all 42 decisions or the contents of its advertised ten-item checklist. Exact interfaces, operational defaults and the acceptance checklist below are proposed implementation decisions, not recovered approvals.
+
+The example environment contains discovery-mode probe defaults: category 200, destination ZIP 10001, 5 categories, 2 pages/category, 12 total calls, page size 2 and 10000 taxonomy nodes. These are not proof of API support or production limits.
+
+## Dependency-ordered tickets and gates
+
+| Ticket | Depends on | Deliverable |
+|---|---|---|
+| P0-1 | none | Source recovery, parser baseline, safe harness |
+| P0-2 | P0-1 harness | Bounded API feasibility evidence |
+| P0-3 | P0-1 recovered parser | Authorized history/parser feasibility evidence |
+| P0-4 | P0-1/2/3 | Recorded GO/CONDITIONAL/NO-GO |
+| M1 | P0-4 GO | Versioned contracts |
+| M2 | M1 | Durable jobs and infrastructure |
+| M3 | M1/M2/P0-2 | Bounded discovery and API filtering |
+| M4 | M1/P0-3 | Preserved parser adapter and coverage |
+| M5 | M2/M4 | Collector service and retry policy |
+| M6 | M1/M4 | Three-state verification |
+| M7 | M2/M3/M5/M6 | Worker and business API workflow |
+| M8 | M7 | Basic web workflow |
+| M9 | M8 | Offline and gated live acceptance |
+
+**Gate A — source preservation:** recover and inventory the actual parser/checkout before parser integration. If not found, P0-1 remains blocked; do not write a replacement. API probe-only work may proceed independently using the harness. Do not initialize a new repository over a potentially missing checkout.
+
+**Gate B — API:** require real authorized discovery and enrichment from the intended deployment environment, actual taxonomy/pagination behavior, supported fields, account entitlements, result limits and quota evidence. Sandbox or fixture success cannot pass this gate. Missing attributes become unsupported capabilities.
+
+**Gate C — history:** require documented permitted access, successful intended-server retrieval, authorized real samples manually checked against parser output, stable transaction identity, demonstrated quantity/date semantics and defensible pagination/coverage. HTTP 200 or plausible counts alone are insufficient. Unknown authorization, blocks, unknown ordering/identity or unprovable coverage are explicit blockers.
+
+**GO:** all three gates pass for a stated marketplace/category/window/environment. **CONDITIONAL:** fixture/offline integration only, clearly labeled; no live-MVP claim. **NO-GO:** stop live collector expansion and document the smallest authorized alternative. Never substitute estimates, bypasses or fabricated totals. Scope changes require a design amendment. A skipped live test is BLOCKED, never PASS.
+
+## File map and execution conventions
+
+All paths are relative to `D:/hunt`. Existing `.env` stays untouched. New paths are proposals; P0-1 must map them to restored equivalents before implementation so no competing parser/module is introduced.
+
+- `packages/contracts/src/hunt_contracts/`: shared schemas; own `pyproject.toml`.
+- `services/business-api/src/hunt_business/`: API, discovery, persistence, verification, worker; own `pyproject.toml` and Dockerfile.
+- `services/sold-history-collector/src/hunt_collector/`: retrieval, parser adapter, coverage, private storage; own `pyproject.toml` and Dockerfile.
+- `tools/feasibility/`: bounded probes/reports; `docs/feasibility/`: sanitized evidence and decisions.
+- `tests/{legacy,feasibility,contracts,unit,integration,live,e2e}` and `tests/fixtures/`: authorized sanitized evidence and tests.
+- `apps/web/`: Next.js app; `infrastructure/compose.yaml`: postgres, redis, API, worker, collector and web.
+
+Run commands from PowerShell after `Set-Location D:/hunt`. P0-1 establishes a Python uv workspace and dev group; `uv sync --all-packages --group dev` provisions it and locks versions. Provision uv first if absent using the project's documented procedure. Default `uv run pytest` excludes `live` and `integration`; register both markers. Integration commands below require local PostgreSQL/Redis. Live tests require `RUN_EBAY_LIVE_TESTS=1`; history additionally requires `HUNT_AUTHORIZED_HISTORY=1` and a recorded authorization reference. Neither credential presence nor a flag proves permission.
+
+Each ticket is RED → GREEN → regression → commit. A missing import/tool/database is a setup error, not meaningful RED: create importable signatures, then observe the named behavior fail. Existing characterization tests may pass immediately; record them as baseline, not new TDD proof. No production code before the corresponding failing behavior test. Refactor only after green. Git commands below are future instructions after source recovery; no commits were made during planning.
+
+## Phase 0 — eBay feasibility
+
+### P0-1: Recover source and protect parser baseline
+
+**Files:** Create `docs/feasibility/source-inventory.md`, `.gitignore`, `pyproject.toml`, `uv.lock`, `tools/feasibility/report.py`, `tests/feasibility/test_report.py`, `tests/legacy/test_parser_characterization.py`. Preserve recovered parser at its original path; inventory its exact path, entry signature, dependency versions, fixture paths and SHA-256 before amending M4. This is the only unresolved legacy path because no parser exists in the inspected folder.
+
+**Interfaces:** `redact_report(value: dict) -> dict` recursively redacts authorization, cookie, token and client-secret keys including case variants and nested lists; preserves non-secret evidence.
+
+- [ ] Inventory with `Get-ChildItem -Force -Recurse D:/hunt` and `git -C D:/hunt status --short`. Locate/restore the actual source through its known location/owner. If unavailable, mark Gate A blocked, do not fabricate source. Reuse recovered manifests; initialize Git only if this is confirmed as the intended new root.
+- [ ] Characterize actual parser imports and existing authorized fixtures: assert current rows, units, date output and duplicates. Run `uv run pytest tests/legacy -v`; record baseline failures without silently changing parser behavior.
+- [ ] Write `test_redacts_nested_secrets_preserves_status`: assert no sensitive values survive nested dictionaries/lists, while `status` and `request_count` remain. Run `uv run pytest tests/feasibility/test_report.py -v`; expect an assertion failure for leaked nested values.
+- [ ] Implement redaction/harness. Ignore `.env`, private HTML/evidence, virtual environments and outputs; retain `.env.example`. Ensure default pytest never makes network calls.
+- [ ] Run targeted test and `uv run pytest`; expect new tests green, report legacy failures explicitly. Gate A requires baseline understood and source preserved.
+- [ ] `git add .gitignore pyproject.toml uv.lock tools/feasibility/report.py tests/feasibility/test_report.py tests/legacy/test_parser_characterization.py docs/feasibility/source-inventory.md`; `git commit -m "test: preserve parser baseline and safe probes"`.
+
+### P0-2: Prove bounded API discovery and supported enrichment
+
+**Files:** Create `tools/feasibility/api_probe.py`, `tests/feasibility/test_api_probe.py`, `tests/live/test_api_feasibility.py`, `tests/fixtures/ebay/api-capabilities.json`, `docs/feasibility/api-evidence.md`.
+
+**Interfaces:** In api_probe define `ProbeConfig`, `ProbeReport`, and `run_api_probe(config: ProbeConfig, transport: httpx.AsyncBaseTransport, clock: Clock) -> ProbeReport`. Clock exposes `now() -> datetime`, async `sleep(seconds: float) -> None`. Report contains category/leaf IDs, unique item count, supported/missing fields, requests used, truncation and sanitized errors.
+
+- [ ] Write `test_global_budget_counts_all_attempts`, `test_no_keyword_or_automatic_partition`, `test_missing_fields_unsupported`, `test_unique_candidate_depth`, `test_taxonomy_cycle_and_node_limit`. Assert 12-call cap includes OAuth, taxonomy, search, enrichment and retries; a 13th call never occurs. Repeated items do not inflate depth; traversal limits/invalid pagination produce explicit truncation.
+- [ ] Run `uv run pytest tests/feasibility/test_api_probe.py -v`; observe behavioral failures.
+- [ ] Consult current official eBay developer documentation at execution time; record URLs/date, entitlements and supported route/filter parameters. Implement bounded probe using observed schemas, not assumptions in this plan. Expand category to leaves only as supported; never synthesize price/brand search partitions. Use example defaults only where actually supported and record corrections.
+- [ ] Run targeted/default tests. With provisioned authorization set `$env:RUN_EBAY_LIVE_TESTS='1'`, then run `uv run pytest -m live tests/live/test_api_feasibility.py -v`. Require real category discovery, pagination if available and enrichment of a discovered item. Empty results prove transport only; skips/denials are blockers.
+- [ ] Record host/region, marketplace, UTC timestamp, revision, sanitized request IDs, endpoint parameters, field presence, destination/currency behavior, quotas and source/result limits. Gate B remains blocked where evidence is missing; sanitized replay fixtures include provenance.
+- [ ] `git add tools/feasibility/api_probe.py tests/feasibility/test_api_probe.py tests/live/test_api_feasibility.py tests/fixtures/ebay/api-capabilities.json docs/feasibility/api-evidence.md`; `git commit -m "test: establish bounded API feasibility"`.
+
+### P0-3: Prove authorized history and existing parser compatibility
+
+**Files:** Create `tools/feasibility/history_probe.py`, `tests/feasibility/test_history_probe.py`, `tests/live/test_history_feasibility.py`, `tests/fixtures/history/{manifest.json,complete.html,overlap.html,blocked.html,changed.html}`, `docs/feasibility/history-evidence.md`. Reuse parser unchanged at P0-1's recorded exact path.
+
+**Interfaces:** `run_history_probe(config: HistoryProbeConfig, fetch: AuthorizedFetcher, parse: LegacyParserCallable) -> HistoryProbeReport`. Fetcher's async `fetch(url: str) -> FetchResponse` returns status, headers, bytes and final URL. Approved host/routes derive from authorization evidence, never arbitrary caller URLs. Distinguish transport success, parse success and coverage proof.
+
+- [ ] Write `test_requires_authorization_and_opt_in`, `test_200_challenge_is_not_empty`, `test_overlap_does_not_inflate_units`, `test_ambiguous_dates_or_quantities_unresolved`, `test_no_next_link_is_not_coverage_proof`. Assert no network without both flags/reference; pagination loops stop incomplete; unknown stable identity prevents conclusive bounds.
+- [ ] Run `uv run pytest tests/feasibility/test_history_probe.py -v`; observe RED. Implement only probe safety/reporting around the preserved parser.
+- [ ] Obtain permitted intended-server samples: manually checkable complete history, overlapping pages, unavailable/partial history and boundary dates. Record permitted method/scope/retention without secrets, row identity, units-versus-transactions meaning, timezone, pagination tokens and source caps. No bypasses or fabricated “real” fixtures.
+- [ ] Run targeted/default tests, then with both flags and permission reference provisioned run `uv run pytest -m live tests/live/test_history_feasibility.py -v`. Compare parsed rows/units/dates with manual annotations. Any mismatch blocks compatibility and requires a separate regression-first parser fix.
+- [ ] Document the actual coverage rule: all required pages without gaps, trustworthy deduplicated rows, and demonstrated ordering crossing the window boundary or authoritative exhaustion. Missing next link alone, date ambiguity or capped source cannot prove complete coverage. Record supported windows and limitations.
+- [ ] `git add tools/feasibility/history_probe.py tests/feasibility/test_history_probe.py tests/live/test_history_feasibility.py tests/fixtures/history docs/feasibility/history-evidence.md`; `git commit -m "test: establish authorized history feasibility"`.
+
+### P0-4: Enforce the evidence-based go/no-go
+
+**Files:** Create `tools/feasibility/gates.py`, `tests/feasibility/test_gates.py`, `docs/feasibility/decision.md`.
+
+**Interfaces:** `evaluate_gates(source: dict, api: dict, history: dict) -> GateDecision` with `state: go|conditional|no_go`, reasons and supported scope. Evidence must match intended environment/revision/scope; rerun when target changes.
+
+- [ ] Write `test_missing_or_skipped_never_go`, `test_fixture_only_conditional`, `test_unknown_coverage_never_go`, `test_go_requires_all_gates_same_target`. Run `uv run pytest tests/feasibility/test_gates.py -v`; observe assertion failures.
+- [ ] Implement evaluator and `uv run python -m tools.feasibility.gates` CLI: exit 0 GO, 2 CONDITIONAL, 3 NO-GO. Unknown authorization is no-go for live collection; missing evidence is not optimistic success.
+- [ ] Run targeted/default suites and gate CLI. Write actual decision, evidence paths, limitations, blocker owners and smallest next investigation. Only GO permits a live verified-MVP claim; any conditional offline continuation must be clearly agreed/labeled.
+- [ ] `git add tools/feasibility/gates.py tests/feasibility/test_gates.py docs/feasibility/decision.md`; `git commit -m "docs: record feasibility gate decision"`.
+
+## Phase 1 — end-to-end MVP, after GO
+
+### M1: Versioned search and evidence contracts
+
+**Files:** Create `packages/contracts/{pyproject.toml,openapi.json}`, `packages/contracts/src/hunt_contracts/{__init__.py,models.py}`, `tests/contracts/test_models.py`.
+
+**Interfaces:** Pydantic models in models.py:
+
+- `SearchRequest(marketplace, category_id, destination_zip, candidate_depth, max_api_calls, currency, min_price?, max_price?, sales_windows)`.
+- `SalesWindow(days, minimum?, maximum?)`: positive days within gate-supported scope; nonnegative unit thresholds.
+- `Listing(item_id, title, url, price?, shipping?, currency?, attributes, unresolved_fields)`.
+- `Transaction(source_id, item_id, occurred_at, quantity)`: aware UTC datetime, positive integer units.
+- `WindowEvidence(start, end, observed_units: int|None, complete: bool, trustworthy: bool, page_refs, reason_codes)`: interval `[start,end)`.
+- `ConditionResult(name, state: pass|fail|unresolved, reason)`.
+- `ListingResult(listing, conditions, decision: verified_match|rejected|unverified, windows)`.
+- `JobView(id, state, progress, results, budget_used, truncated, reason_codes)`.
+- `CollectionRequest(job_id, item_id, windows, deadline, max_requests)` and `CollectionResult(windows, stop_reason, requests_used)`.
+
+- [ ] Write `test_unknown_units_serialize_null`, `test_invalid_ranges_rejected`, `test_unsupported_window_rejected`, `test_naive_dates_rejected`, `test_decimal_money_roundtrip`, `test_complete_requires_trustworthy_known_units`. Assert null is not 0, min>max/depth<=0/budget<=0 reject, decimals serialize as strings.
+- [ ] Run `uv run pytest tests/contracts/test_models.py -v`; observe behavior RED. Implement schemas version `1` and schema export CLI.
+- [ ] Run targeted/default suites; `uv run python -m hunt_contracts.models --export packages/contracts/openapi.json` must generate stable schema. Later web types derive from this schema.
+- [ ] `git add packages/contracts tests/contracts/test_models.py`; `git commit -m "feat: define truthful research contracts"`.
+
+### M2: Durable persistence and independent service foundation
+
+**Files:** Create service pyprojects/Dockerfiles, `services/business-api/src/hunt_business/{__init__.py,config.py,db.py,repository.py}`, `services/business-api/alembic.ini`, `services/business-api/migrations/{env.py,versions/0001_jobs_evidence.py}`, `infrastructure/compose.yaml`, `tests/integration/test_repository.py`, `docs/runbooks/local.md`. Extend workspace lock.
+
+**Interfaces:** Async `JobRepository.create(request: SearchRequest, idempotency_key: str) -> JobView`, `claim(job_id: UUID, owner: str, lease_seconds: int) -> bool`, `save_result(job_id, result: ListingResult) -> None`, `transition(job_id, expected_state, next_state) -> bool`, `reserve_api_call(job_id, limit: int) -> bool`. Unique per-job/item results and source transactions; requests atomically charged before network, including failures/retries. Same key/different request is conflict.
+
+- [ ] Write `test_duplicate_create_one_row`, `test_idempotency_payload_conflict`, `test_restart_preserves_evidence`, `test_concurrent_budget_never_exceeded`, `test_expired_lease_reclaim`. Use real PostgreSQL transactions.
+- [ ] Start `docker compose -f infrastructure/compose.yaml up -d postgres redis`; migrate with `uv run alembic -c services/business-api/alembic.ini upgrade head`; run `uv run pytest -m integration tests/integration/test_repository.py -v`. Observe assertions fail after setup works.
+- [ ] Implement atomic repository/schema. Build each service independently using shared contract package, no cross-service source imports. Private network/storage and readiness checks; document configuration and migrations.
+- [ ] Run targeted integration and default suites. Check downgrade/upgrade only against disposable test database, never user data.
+- [ ] Stage only this ticket's listed files plus lock changes; `git commit -m "feat: add durable research foundation"`.
+
+### M3: Bounded discovery and truthful basic filtering
+
+**Files:** Create `services/business-api/src/hunt_business/{ebay.py,discovery.py,prefilter.py}`, `tests/unit/{test_discovery.py,test_prefilter.py}`, `tests/integration/test_discovery_budget.py`.
+
+**Interfaces:** `discover(request: SearchRequest, budget: ApiBudget) -> DiscoveryResult` yields unique listings/truncation/reasons; `ApiBudget.reserve() -> bool` wraps M2 atomic reservation. `prefilter(listing: Listing, request: SearchRequest) -> list[ConditionResult]`. Inclusive item-price bounds, shipping displayed separately; currency mismatch/missing fields unresolved. This price definition is a proposed default, not a recovered prior decision.
+
+- [ ] Write `test_category_only_leaf_discovery`, `test_stops_at_unique_depth_and_budget`, `test_duplicate_leaf_items`, `test_source_cap_does_not_trigger_partition`, `test_missing_price_currency_unresolved`, `test_inclusive_price_bounds`. Assert no request exceeds persisted budget; source truncation is visible.
+- [ ] Run `uv run pytest tests/unit/test_discovery.py tests/unit/test_prefilter.py -v`; observe RED. Implement only evidence-supported API routes/fields from P0-2. Charge OAuth renewal/retries, cache token privately with expiry, reject unsupported enabled filters.
+- [ ] Run targeted/default tests and `uv run pytest -m integration tests/integration/test_discovery_budget.py -v`; concurrent leaves share one atomic budget, no automatic search partitioning.
+- [ ] Stage the three source files and three test files explicitly; `git commit -m "feat: discover bounded category candidates"`.
+
+### M4: Preserve parser through adapter and coverage engine
+
+**Files:** Create `services/sold-history-collector/src/hunt_collector/{__init__.py,parser_adapter.py,coverage.py}`, `tests/unit/{test_parser_adapter.py,test_coverage.py}`. Consume original parser path recorded in P0-1; amend this ticket with its exact import before starting. Do not relocate/rewrite it by default.
+
+**Interfaces:** `parse_page(html: bytes, page_ref: str, item_id: str) -> ParsedPage`; define `ParsedPage(transactions, next_cursor, semantic_state, ordering_evidence, parse_errors)` in parser_adapter. `assess_coverage(pages: list[ParsedPage], start: datetime, end: datetime) -> WindowEvidence`. Freeze UTC endpoints at job creation; prove every window independently using P0-3 rules.
+
+- [ ] Write `test_real_fixture_matches_manual_units`, `test_overlap_and_retry_count_once`, `test_conflicting_duplicate_untrustworthy`, `test_changed_markup_unresolved`, `test_each_window_needs_coverage`, `test_start_included_end_excluded`, `test_unknown_timezone_or_quantity_unresolved`. Assert repeated source ID with quantity2 counts2, not4; conflicting duplicate cannot support trustworthy lower bounds. Missing stable identity prevents conclusive evidence.
+- [ ] Run `uv run pytest tests/unit/test_parser_adapter.py tests/unit/test_coverage.py -v`; observe RED. Implement adapter around preserved parser; changed/empty parser output alone cannot certify empty history. Convert source dates only with proven timezone; ambiguous date-only rows invalidate affected windows.
+- [ ] Run targeted/default suites and `uv run pytest tests/legacy -v`; existing characterization and hashes remain unchanged unless a separately tested parser fix is explicitly required. Real fixture success supports only documented scope.
+- [ ] Stage adapter/coverage and tests explicitly; `git commit -m "feat: adapt preserved parser with coverage evidence"`.
+
+### M5: Collector service, error-aware retries and private storage
+
+**Files:** Create `services/sold-history-collector/src/hunt_collector/{app.py,collector.py,retry.py,storage.py,config.py}`, `tests/unit/test_retry.py`, `tests/integration/{test_collector.py,test_storage.py}`.
+
+**Interfaces:** Internal authenticated `POST /v1/collections`: M1 CollectionRequest → CollectionResult. Accept item IDs, never arbitrary URLs. Async `collect(request, fetcher, clock, store, cooldowns) -> CollectionResult`; `retry_delay(attempt: int, retry_after: str|None, now: datetime, jitter: float) -> float`. Cooldown/concurrency state shared in Redis by approved origin/access context.
+
+Proposed configurable defaults: 3 total attempts/page, base1s exponential cap30s, jitter0–0.25s, network timeout10s, deadline60s, origin concurrency1, blocked cooldown900s, private HTML retention24h. Validate against feasibility evidence before deployment. Retry-After seconds/HTTP-date is a lower bound; if beyond deadline stop unresolved rather than retry early.
+
+- [ ] Write fake-clock `test_backoff_one_two_then_exhausted`, `test_retry_after_seconds_and_http_date`, `test_block_and_200_challenge_cooldown`, `test_deadline_preserves_partial`, `test_retry_deduplicates`, `test_permanent_404_does_not_retry`. Assert at most3 attempts, zero-jitter delays1s then2s, no fetch during cooldown, timeout/5xx retry within request/deadline budgets. Malformed retry guidance uses bounded backoff.
+- [ ] Run `uv run pytest tests/unit/test_retry.py -v`; observe RED. Implement retry policy; rate limits lower request frequency/concurrency, explicit blocks stop immediately, parse failures do not cause blind retry loops.
+- [ ] Write integration tests: internal unauthorized request401; two collector workers share cooldown; redelivery retains original deadline/request budget; allowlisted redirects only; safe retention deletion under configured root; private gzip artifacts expire after24h and are never exposed by a public route.
+- [ ] Run `uv run pytest -m integration tests/integration/test_collector.py tests/integration/test_storage.py -v`; observe RED before implementing service/storage. Add strict URL/host validation, authentication and private retention. Preserve partial evidence on failure; no zero-sales fallback. Do not retain cookies/tokens in archived artifacts.
+- [ ] Run default/targeted suites; `docker compose -f infrastructure/compose.yaml up -d --build collector` must start independently.
+- [ ] Stage listed source/tests explicitly; `git commit -m "feat: collect history with bounded retries and cooldowns"`.
+
+### M6: Three-state verification and conclusive sales bounds
+
+**Files:** Create `services/business-api/src/hunt_business/verification.py`, `tests/unit/test_verification.py`.
+
+**Interfaces:** `evaluate_sales(evidence: WindowEvidence, minimum: int|None, maximum: int|None) -> list[ConditionResult]`; `combine_conditions(conditions: list[ConditionResult]) -> Literal['verified_match','rejected','unverified']`. Any conclusive AND failure rejects; otherwise unresolved means unverified; all pass means verified_match. Trustworthy partial observations are lower bounds only.
+
+- [ ] Parameterize assertions: partial27/min20→pass; partial12/min20→unresolved; partial27/max20→fail; partial12/max20→unresolved; complete12/max20→pass; complete12/min20→fail; complete20/min20/max20→both pass; partial20/max20→unresolved. Null/untrustworthy observations never prove bounds. Passing a partial minimum leaves complete=false.
+- [ ] Add `test_all_enabled_conditions_must_resolve`, `test_failure_dominates_unresolved`, `test_windows_are_independent`: passing sales plus missing price stays unverified. Run `uv run pytest tests/unit/test_verification.py -v`; observe RED.
+- [ ] Implement evaluators. Early reject on conclusive failure; early match only when all enabled conditions pass. Early termination never promotes partial totals to complete.
+- [ ] Run targeted/default suites. `git add services/business-api/src/hunt_business/verification.py tests/unit/test_verification.py`; `git commit -m "feat: verify sales using conclusive evidence bounds"`.
+
+### M7: Durable business workflow and job API
+
+**Files:** Create `services/business-api/src/hunt_business/{app.py,worker.py,orchestrator.py,collector_client.py}`, `services/business-api/migrations/versions/0002_outbox.py`, `tests/integration/{test_search_workflow.py,test_worker_recovery.py}`.
+
+**Interfaces:** `POST /v1/searches` with SearchRequest and Idempotency-Key →202 JobView; `GET /v1/searches/{id}` →JobView/404; `GET /v1/categories?marketplace=...` →supported taxonomy. ARQ entry async `run_search(job_id: UUID) -> None`. States queued→running→completed|partial|failed. Completed can contain unverified listings; partial means truncated workflow/deadline; failed means fatal inability, not zero results.
+
+- [ ] Write `test_category_to_verified_result`, `test_unavailable_history_unverified`, `test_budget_exhaustion_partial`, `test_stale_message_idempotent`, `test_crash_after_result_commit_resumes`, `test_commit_then_enqueue_failure_recovered`. Real DB/Redis plus deterministic upstream HTTP fixtures; assert evidence/reasons survive restart and collector is skipped for conclusively rejected candidates.
+- [ ] Run `uv run pytest -m integration tests/integration/test_search_workflow.py tests/integration/test_worker_recovery.py -v`; observe RED. Implement orchestration, leases, durable checkpoints and transactional outbox migration/dispatcher. Queue acknowledgement follows persistence. Retries/redelivery never reset charged attempts, window endpoints or deadlines.
+- [ ] Add `test_progress_monotonic`, `test_collector_timeout_preserves_results`: counts distinguish discovered/evaluated/matched/rejected/unverified, stable discovery-index ordering, unresolved conditions remain visible.
+- [ ] Run targeted/default suites; `docker compose -f infrastructure/compose.yaml up -d --build business-api worker collector`; independent readiness endpoints must be healthy.
+- [ ] Stage listed source/migration/tests explicitly; `git commit -m "feat: orchestrate durable research jobs"`.
+
+### M8: Basic search, progress and truthful results UI
+
+**Files:** Create `apps/web/{package.json,package-lock.json,tsconfig.json,next.config.ts,Dockerfile,vitest.config.ts,playwright.config.ts}`, `apps/web/src/app/{layout.tsx,page.tsx}`, `apps/web/src/components/{SearchForm.tsx,JobProgress.tsx,ResultTable.tsx,ResultTable.test.tsx}`, `apps/web/src/lib/{api.ts,api-types.ts}`, `apps/web/tests/search.spec.ts`.
+
+**Interfaces:** `createSearch(input: SearchRequest, key: string): Promise<JobView>`, `getSearch(id: string): Promise<JobView>`. Generate types from M1 schema using a locked generator command in `npm run generate:types`; no handwritten divergent schemas. Basic fields: supported marketplace/category, ZIP, candidate depth/budget, currency/inclusive item-price bounds, supported sales window/min/max. Poll2s while active, stop on terminal/unmount, retain job ID for reload.
+
+- [ ] Write `renders_partial_as_at_least`, `renders_null_as_unavailable`, `separates_filter_and_total_verification`, `shows_coverage_reasons`. Partial27/min20 shows “Verified match” plus “At least 27 observed — incomplete total”, never “27 total”. Unknown count displays “Unavailable”, never0; display date/page coverage and truncation.
+- [ ] Configure test tooling, then run `npm --prefix apps/web run test -- --run`; observe behavior RED. Implement form/progress/results with keyboard labels, grouped verified/rejected/unverified and evidence details. Use same-origin proxy or explicit limited business-API CORS; internal collector secrets never enter browser bundle.
+- [ ] Write browser tests for form→job→results, blocked history→unverified, invalid ranges, network error preserving existing results, reload resume and terminal polling stop. Run `npm --prefix apps/web run test:e2e`; observe RED before implementing each behavior.
+- [ ] Run UI suites and `npm --prefix apps/web run build`; expect pass. Manually verify390px/1440px layouts, keyboard access and readable table overflow.
+- [ ] `git add apps/web`; `git commit -m "feat: add Hunt research interface"`.
+
+### M9: Complete acceptance and gated live validation
+
+**Files:** Create `tests/e2e/test_mvp.py`, `docs/runbooks/live-validation.md`, `docs/acceptance/mvp.md`; modify `infrastructure/compose.yaml` for complete stack and explicitly labeled fixture/demo profile.
+
+**Interfaces:** `uv run pytest -m integration tests/e2e/test_mvp.py -v` exercises real API/worker/collector/DB/Redis against local deterministic upstream fixtures. Fixture transport/base URLs are test-profile configuration, never public test hooks or arbitrary production targets.
+
+- [ ] Write failing full-workflow cases for the ten acceptance items below; run exact command above and identify missing behavior, not infrastructure setup errors.
+- [ ] Complete minimum wiring. Run `uv run pytest`, `uv run pytest -m integration tests/integration tests/e2e -v`, `npm --prefix apps/web run test -- --run`, `npm --prefix apps/web run test:e2e`, `npm --prefix apps/web run build`, `docker compose -f infrastructure/compose.yaml config --quiet`; require all pass. Broaden/repeat only for new changes or unresolved failures.
+- [ ] Revalidate feasibility in intended deployed environment. With explicit live flags/permission run `uv run pytest -m live tests/live -v`; perform one low-budget real category job through web and manually audit evidence, plus known partial/unavailable behavior. Respect measured quotas; skipped/synthetic/local-only results cannot satisfy live acceptance.
+- [ ] Record actual versions/revision/time/scope, sanitized request IDs, results and PASS/BLOCKED per item. If access regresses reopen feasibility and label offline MVP only, never live verified collection.
+- [ ] `git add tests/e2e/test_mvp.py docs/runbooks/live-validation.md docs/acceptance/mvp.md infrastructure/compose.yaml`; `git commit -m "test: verify end-to-end MVP acceptance"`.
+
+## Proposed ten-part MVP acceptance checklist
+
+This operationalizes approved direction; it is not the missing original checklist recovered verbatim.
+
+1. Real supported category discovery respects unique candidate depth and total API budget without automatic partitions (P0-2/M3/M9).
+2. Enrichment/basic filtering uses supported fields; missing required data never silently passes (M3/M6).
+3. Both backend images run independently with versioned contracts and private credentials/storage (M2/M5/M7).
+4. Authorized real history parses correctly and intended-server pagination/coverage is evidenced (P0-3/M4/M9).
+5. Duplicate rows/retries/redelivery never inflate units (M4/M5/M7).
+6. Every enabled condition has pass/fail/unresolved; verified matches require all pass (M6/M9).
+7. Partial counts, unknown history and exact totals remain distinct in API/UI, including conclusive bounds (M1/M6/M8).
+8. Throttles, blocks, errors and deadlines obey retry/cooldown policy and retain evidence (M5/M9).
+9. Worker/queue interruptions preserve progress, results, budgets and deadlines (M2/M7/M8).
+10. One low-budget live category→verified-results run is manually audited, with unavailable-history behavior checked; otherwise fixture/offline demo only (M9).
+
+## Later expansion: separate plans after MVP
+
+**Phase 2:** advanced filters, seller/brand lists, ZIP delivery windows, category balancing and sorting; depend on stable capability evidence and M9. Specify exact missing-field/filter semantics before test-first tickets.
+
+**Phase 3:** accounts/ownership, saved searches, refreshes, immutable snapshots, comparisons, exports and analytics; depend on stable evidence schema. Preserve partial evidence in snapshots/exports; plan account isolation and safe spreadsheet exports explicitly.
+
+**Phase 4:** tiers/quotas, administration, full observability, hardening, load testing and production deployment. MVP already includes internal authentication/private storage/resource bounds; broader production readiness remains a separate gate.
+
+## Self-review and handoff
+
+- Coverage mapped: feasibility P0-1–4; separate services M2/M5; discovery M3; preserved parser M4; retry M5; sales truth M6; persistence/queue M2/M7; web M8; real acceptance M9. Advanced features explicitly deferred.
+- Interface dependencies checked: models before services, ParsedPage before coverage, WindowEvidence reused by verifier, atomic budgets consumed by discovery/worker, web types generated from shared schema.
+- Every Review Focus condition has named tests. Unknown authorization/source/coverage never becomes a success assumption.
+- Exact legacy parser import cannot honestly be supplied before recovery; P0-1 must fill it and reconcile all proposed paths with restored source before code changes. No replacement parser is authorized.
+- No implementation, live request or passing product test is claimed by this document. Gate reports are future deliverables, not prefilled success evidence.
+- Begin at P0-1 and stop at failed gates. Native execution is recommended initially because Phase 0 evidence determines subsequent interfaces and work is tightly dependent. Review the plan before selecting native or subagent-driven implementation.
