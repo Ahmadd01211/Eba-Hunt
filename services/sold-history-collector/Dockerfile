@@ -8,4 +8,5 @@ COPY services/business-api/pyproject.toml /app/services/business-api/pyproject.t
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv
 RUN uv sync --frozen --no-dev --package hunt-sold-history-collector
 ENV PATH="/opt/venv/bin:$PATH"
-CMD ["python", "-c", "import hunt_collector; print('Hunt collector package ready')"]
+ENV HUNT_COLLECTOR_STORAGE_DIR=/var/lib/hunt/private
+CMD ["uvicorn", "hunt_collector.app:app", "--host", "0.0.0.0", "--port", "8001"]

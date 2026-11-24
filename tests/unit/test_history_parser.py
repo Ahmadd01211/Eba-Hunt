@@ -3,7 +3,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from hunt_collector.history_parser import parse_history
+from hunt_collector.history_parser import parse_history, sanitize_history_html
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/history/user-table-327446274870.html"
 
@@ -149,3 +149,20 @@ def test_unrecognized_price_is_unknown_without_losing_quantity():
     assert parsed.rows[0].price is None
     assert parsed.rows[0].price_status == "unknown"
     assert parsed.observed_row_units == 1
+
+
+def test_archived_history_html_omits_buyer_ids_scripts_and_attributes():
+    source = (
+        '<div data-session="session-secret"><script>const token="script-secret";</script>'
+        + table([row()]).replace("masked", "buyer-sensitive-id")
+        + "</div>"
+    ).encode()
+
+    archived = sanitize_history_html(source)
+
+    assert archived is not None
+    assert b"buyer-sensitive-id" not in archived
+    assert b"session-secret" not in archived
+    assert b"script-secret" not in archived
+    assert b"Variation" in archived
+    assert b"Date of purchase" in archived

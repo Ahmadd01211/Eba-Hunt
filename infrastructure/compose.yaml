@@ -27,6 +27,30 @@ services:
       timeout: 3s
       retries: 20
 
+  collector:
+    build:
+      context: ..
+      dockerfile: services/sold-history-collector/Dockerfile
+    environment:
+      HUNT_COLLECTOR_TOKEN: ${HUNT_COLLECTOR_TOKEN:-}
+      HUNT_REDIS_URL: redis://redis:6379/1
+      HUNT_COLLECTOR_STORAGE_DIR: /var/lib/hunt/private
+      HUNT_COLLECTOR_MAX_ATTEMPTS: ${HUNT_COLLECTOR_MAX_ATTEMPTS:-3}
+      HUNT_COLLECTOR_RETRY_BASE_SECONDS: ${HUNT_COLLECTOR_RETRY_BASE_SECONDS:-1}
+      HUNT_COLLECTOR_RETRY_CAP_SECONDS: ${HUNT_COLLECTOR_RETRY_CAP_SECONDS:-30}
+      HUNT_COLLECTOR_JITTER_FRACTION: ${HUNT_COLLECTOR_JITTER_FRACTION:-0.25}
+      HUNT_COLLECTOR_TIMEOUT_SECONDS: ${HUNT_COLLECTOR_TIMEOUT_SECONDS:-10}
+      HUNT_COLLECTOR_MAX_RESPONSE_BYTES: ${HUNT_COLLECTOR_MAX_RESPONSE_BYTES:-2000000}
+      HUNT_COLLECTOR_RETENTION_HOURS: ${HUNT_COLLECTOR_RETENTION_HOURS:-24}
+      HUNT_COLLECTOR_BLOCK_COOLDOWN_SECONDS: ${HUNT_COLLECTOR_BLOCK_COOLDOWN_SECONDS:-900}
+      HUNT_COLLECTOR_ORIGIN_CONCURRENCY: ${HUNT_COLLECTOR_ORIGIN_CONCURRENCY:-1}
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - hunt-history-private:/var/lib/hunt/private
+
 volumes:
   hunt-postgres:
   hunt-redis:
+  hunt-history-private:

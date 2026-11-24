@@ -2,6 +2,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from html import escape
 from html.parser import HTMLParser
 from itertools import pairwise
 
@@ -186,3 +187,52 @@ def parse_history(html: str) -> ParsedHistory:
         dates = [row.occurred_at for row in result.rows]
         result.chronological_descending = all(a >= b for a, b in pairwise(dates))
     return result
+
+
+def sanitize_history_html(html: bytes) -> bytes | None:
+    """Return only the validated purchase table's non-identity fields."""
+    try:
+        source = html.decode("utf-8-sig", errors="strict")
+    except UnicodeDecodeError:
+        return None
+    parsed = parse_history(source)
+    if parsed.errors or not parsed.rows:
+        return None
+
+    reader = _TableReader()
+    reader.feed(source)
+    reader.close()
+    required = {"variation", "buy it now price", "quantity", "date of purchase"}
+    tables = []
+    for table in reader.tables:
+        rows = [[" ".join(" ".join(cell).split()) for cell in row] for row in table["rows"]]
+        if rows and required.issubset({cell.casefold() for cell in rows[0]}):
+            tables.append(rows)
+    if len(tables) != 1:
+        return None
+
+    rows = tables[0]
+    headers = [cell.casefold() for cell in rows[0]]
+    indices = [
+        headers.index(name)
+        for name in ("variation", "buy it now price", "quantity", "date of purchase")
+    ]
+    safe_rows = [
+        "<tr>"
+        + "".join(
+            f"<th>{escape(label)}</th>"
+            for label in (
+                "Variation",
+                "Buy it now price",
+                "Quantity",
+                "Date of purchase",
+            )
+        )
+        + "</tr>"
+    ]
+    for row in rows[1:]:
+        if len(row) != len(headers):
+            return None
+        cells = [escape(row[index]) for index in indices]
+        safe_rows.append("<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>")
+    return ("<table>" + "".join(safe_rows) + "</table>").encode("utf-8")

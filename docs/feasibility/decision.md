@@ -4,7 +4,7 @@
 
 **Phase 0 is not complete:** its live-MVP decision remains NO-GO. The saved local history check redirected to sign-in; transaction identity and complete window coverage remain unproven. The prior local Browse check did succeed for six requests, but quota, entitlements, complete pagination and deployment-server compatibility remain unverified.
 
-M1–M3 are complete only as conditional offline product development. M3's synthetic and PostgreSQL tests pass; they do not establish live collector or sold-history behavior. M4 is next in the dependency-ordered roadmap, but its history/coverage work still needs authorized evidence and cannot certify complete sales windows without it.
+M1–M5 are implemented only as conditional offline product development. M4's parser adapter and M5's collector runtime use sanitized fixtures and mocked HTTP; they do not establish live collector or sold-history behavior. The collector's parser has no pagination cursor, so even a fetched page remains incomplete and no empty window becomes zero sales.
 
 The user-supplied browser HTML for listing327446274870 now parses202 rows totaling213 raw row units, with no row errors. This was checked against both the original unmodified capture and a sanitized normalized table fixture. The screenshot analytics203 orders/214 units differs; cause remains unverified. See parser-sample-evidence.md and parser-sample-evidence.json.
 
@@ -40,7 +40,7 @@ Updated 2026-11-24. Implementation has started; the MVP is not complete.
 
 ## Conditional offline product milestones
 
-M1–M3 are implemented as offline development slices while the live feasibility decision remains NO-GO. M3 covers Browse API category-leaf discovery, unique candidate and durable request-budget limits, currency/item-price checks, and separate unambiguous shipping estimates. Its tests use synthetic responses and PostgreSQL integration; no live request was made by M3. Browse's default fixed-price-only search scope and 10,000-result cap are surfaced. This work does not verify history access, sold totals, deployment compatibility, or the full MVP.
+M1–M5 are implemented as offline development slices while the live feasibility decision remains NO-GO. M3 covers Browse API category-leaf discovery, unique candidate and durable request-budget limits, currency/item-price checks, and separate unambiguous shipping estimates. M5 adds an authenticated internal collector, bounded retries, shared Redis budgets/cooldowns/concurrency, strict URL checks, and private sanitized temporary storage. Tests use synthetic responses, mocked HTTP, and local PostgreSQL/Redis integration; no live history request was made by M5. Browse's default fixed-price-only search scope and 10,000-result cap are surfaced. This work does not verify history access, sold totals, deployment compatibility, or the full MVP.
 
 ## Implemented
 
@@ -66,15 +66,17 @@ Evidence: [sanitized API report](api-evidence.json). Each report's source revisi
 | P0-3 history probe safety | Implemented; live gate BLOCKED | URL supplied by user, but no concrete discovered item or real sample; permission scope/parser/coverage unproven |
 | P0-4 gate evaluator | Implemented; result NO-GO | API and history evidence insufficient |
 | M1–M3 | Complete as conditional offline development | Live feasibility remains NO-GO; M3 uses bounded mock/API contracts and does not establish deployment compatibility or all-listing coverage |
-| M4–M9 | Not started | History coverage, collector, verification, worker, web workflow and end-to-end live acceptance remain gated or dependent |
+| M4 | Complete as conditional offline development | Fixture rows parse, but stable IDs and full-window coverage are not established |
+| M5 | Complete as conditional offline development | Collector service is implemented; live access and pagination remain unverified |
+| M6–M9 | Not started | Verification, worker, web workflow and end-to-end live acceptance remain gated or dependent |
 
 ## What unblocks the next step
 
 1. In the private D:/hunt/.env, set a matching active **Production App ID (Client ID)** and **Cert ID (Client Secret)** from the same eBay keyset. Do not paste keys into chat. Retry using the runbook.
 2. A valid live item ID permits a single ordinary check of the user-supplied purchaseHistory URL. If credentials are still blocked, a concrete item ID can independently unblock that access check. Stop on login/challenge/denial.
-3. Before calling collection authorized or complete, document permitted collection scope, intended deployment target, manually checked real samples, stable identities, timezone/quantity semantics and defensible pagination/coverage. A supplied URL alone is not proof of every prerequisite.
+3. Before calling collection authorized or complete, document permitted collection scope, intended deployment target, manually checked real samples, stable identities, timezone/quantity semantics and defensible pagination/coverage. A supplied URL alone is not proof of every prerequisite. M6 can proceed as offline decision logic using current contracts, while live sold-history claims remain unresolved.
 
-No workaround, alternate credentials, automated login, proxy rotation or fabricated data was attempted. The next product work begins only after the required evidence passes, or an explicit scope amendment permits a clearly labeled offline demo.
+No workaround, alternate credentials, automated login, proxy rotation or fabricated data was attempted. Conditional offline product work continues under the approved design; live collection, deployment and sales-verification claims remain blocked until the required evidence passes.
 
 ## Review corrections
 
