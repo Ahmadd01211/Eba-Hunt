@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 
-import { forwardJson, forwardToBusinessApi } from "@/lib/server-api";
 import { demoModeEnabled, demoSearchJob } from "@/lib/demo-fixtures";
 
 import { AccountError, resolveAccount } from "@/lib/account";
@@ -28,24 +27,16 @@ export async function POST(request: Request) {
     }
   }
   try {
-    if (process.env.HUNT_NEXTJS_BACKEND === "true" || process.env.HUNT_NEXTJS_SEARCH_WRITES === "true") {
-      if (request.headers.get("sec-fetch-site") === "cross-site") {
-        return NextResponse.json({ detail: "Cross-site requests are unavailable." }, { status: 403 });
-      }
-      const account = resolveAccount(request.headers);
-      const input = parseSearchRequest(JSON.parse(body));
-      const view = await createOwnedSearch(input, idempotencyKey, account);
-      return NextResponse.json(view, {
-        status: 202,
-        headers: { Location: "/api/searches/" + view.id, "Cache-Control": "no-store" },
-      });
+    if (request.headers.get("sec-fetch-site") === "cross-site") {
+      return NextResponse.json({ detail: "Cross-site requests are unavailable." }, { status: 403 });
     }
-    const response = await forwardToBusinessApi("/v1/searches", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-      body,
+    const account = resolveAccount(request.headers);
+    const input = parseSearchRequest(JSON.parse(body));
+    const view = await createOwnedSearch(input, idempotencyKey, account);
+    return NextResponse.json(view, {
+      status: 202,
+      headers: { Location: "/api/searches/" + view.id, "Cache-Control": "no-store" },
     });
-    return forwardJson(response);
   } catch (error) {
     if (error instanceof AccountError || error instanceof SearchConflict || error instanceof SearchInputError) {
       const status = error instanceof AccountError ? error.status : error instanceof SearchConflict ? 409 : 422;

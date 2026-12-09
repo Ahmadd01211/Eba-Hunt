@@ -1,41 +1,18 @@
 # Local development services
 
-This setup runs PostgreSQL, Redis, and the private history collector locally. It is for development and integration tests only; the database password is a local placeholder and must never be reused for deployment.
+Run `powershell -NoProfile -File .\tools\docker.ps1 -Action Build` from the
+repository root. This starts Next.js, PostgreSQL, Redis, the local dispatcher,
+and the private collector. The one-shot migration container applies the
+database schema before the web service starts. Configure the eBay application
+credentials in the private .env file for live listing search. Open
+http://127.0.0.1:3000 for connected search or http://127.0.0.1:3001 for the demo.
 
-## Start and migrate
+When upgrading a checkout that still runs the legacy containers, stop the
+old Hunt worker and API before applying migration 0009 so two runtimes
+cannot process the same search. Preserve the PostgreSQL and Redis volumes.
 
-```powershell
-Set-Location D:\hunt
-.\.venv\Scripts\uv.exe sync --all-packages --group dev
-docker compose -p huntdev -f infrastructure\compose.yaml up -d postgres redis
-.\.venv\Scripts\python.exe -m alembic -c services\business-api\alembic.ini upgrade head
-```
-
-## Start the connected app
-
-Pass the local environment file explicitly so Compose supplies the eBay Browse credentials to the category and search API. Without them, the UI category request returns `category_provider_unconfigured` and the category dropdown has no options. Generate the private collector token in the same PowerShell session; Compose passes it to the API, worker, and collector without saving it in this file.
-
-```powershell
-$tokenBytes = [byte[]]::new(32)
-$random = [Security.Cryptography.RandomNumberGenerator]::Create()
-$random.GetBytes($tokenBytes)
-$random.Dispose()
-$env:HUNT_COLLECTOR_TOKEN = [Convert]::ToBase64String($tokenBytes)
-powershell -NoProfile -File .\tools\docker.ps1 -Action Build
-docker compose --env-file .env -p huntdev -f infrastructure\compose.yaml --profile demo ps
-```
-
-Open `http://127.0.0.1:3000` for the connected app. Open `http://127.0.0.1:3001` only for the synthetic demo. Category names and IDs are loaded from the selected marketplace's eBay category tree; the user selects a name and the app sends its ID internally.
-
-The database is isolated as `hunt_test`, bound to `127.0.0.1:54329`. Redis binds to `127.0.0.1:56380`. Integration tests require that exact database, loopback host and local port, and never clear existing rows; each run uses unique job IDs.
-
-## Verify durable persistence
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -m integration tests\integration\test_repository.py -v
-```
-
-The tests use real PostgreSQL transactions and cover idempotent creation, payload conflicts, persisted evidence after a fresh repository connection, concurrent API-budget reservations and result counts, expired-lease fencing, stable transaction deduplication, and durable conflict evidence. Each claim owner value is a fresh per-attempt token; do not reuse a long-lived worker name. Transactions without stable source IDs are not saved as countable sales.
+To run the web integration checks after starting the local database, set
+HUNT_TEST_POSTGRES=1 and run `npm test -- --run` from apps/web.
 
 ## Start the private history collector
 
@@ -101,15 +78,6 @@ The JSON report includes parsed row and unit counts, a small sample, parsing err
 
 The integration suite uses only the dedicated local Redis database 15 on port 56380, synthetic HTML, and an in-memory HTTP transport. It makes no eBay requests.
 
-## Build the independent backend packages
-
-```powershell
-docker build -f services\business-api\Dockerfile -t hunt-business-api:dev .
-docker build -f services\sold-history-collector\Dockerfile -t hunt-sold-history-collector:dev .
-docker run --rm hunt-business-api:dev
-docker run --rm --entrypoint python hunt-sold-history-collector:dev -c "import hunt_collector"
-```
-
 ## Stop services
 
 ```powershell
@@ -121,7 +89,7 @@ Use `down -v` only when intentionally deleting the local development database an
 
 ## Rebuild and retain only current unused-image tags
 
-Use `powershell -NoProfile -File .\tools\docker.ps1 -Action Build` from D:\hunt. This builds three stable images (`hunt-business-api:local`, `hunt-collector:local`, `hunt-web:local`), restarts the services and waits for health before deleting unreferenced older Hunt images. The worker shares the API image; the demo shares the main web image. Runtime settings still differ per service.
+Use `powershell -NoProfile -File .\tools\docker.ps1 -Action Build` from D:\hunt. This builds three stable images (`hunt-business-api:local`, `hunt-collector:local`, `hunt-web:local`), restarts the services and waits for health before deleting unreferenced older Hunt images. The old API image tag is reused by the one-shot migration task. The web, demo, and local dispatcher share the Next.js image.
 
 `-Action Preview` lists cleanup candidates without deleting. `-Action Clean` removes only eligible unused Hunt images without rebuilding. Images referenced by running or stopped containers, current stable tags, other projects, volumes and build cache are retained. Removal never uses --force. A failed build or failed health wait skips cleanup. Running plain Docker Compose directly does not invoke this cleanup.
 
@@ -136,13 +104,12 @@ A completed search loads saved offer groups in one application request. The bulk
 
 The business API defaults to 20 uncached offer pages per browser per hour (`HUNT_OFFER_BROWSER_HOURLY_LIMIT`) and 200 across the instance per 24 hours (`HUNT_OFFER_GLOBAL_DAILY_LIMIT`). The global limit applies across replicas that share Redis. Browser limits use an HTTP-only cookie. For a public deployment, keep the business API private, enable secure cookies with `HUNT_SECURE_COOKIES=true` in the web service, and use an authenticated account identity when that is available.
 
-Inspect catalog identifier coverage by requested category through `GET /v1/offer-identifier-coverage?marketplace=EBAY_US` on the private business API. Counts are per saved search result. A listing with no reliable catalog identifier can still appear independently in search results.
 
 ## Account mode, shared eBay quota, and retention
 
 The local Compose stack defaults to `HUNT_AUTH_MODE=local` and is bound to loopback. Existing local searches retain their local ownership. Hosted mode is `HUNT_AUTH_MODE=gateway` on the web and business API services. Put the web app behind a sign-in gateway connected to your identity provider. Restrict direct ingress to both services. The gateway must remove client-supplied `X-Hunt-Account` and `X-Hunt-Gateway-Secret` headers, then inject its verified issuer-and-subject identity and a shared secret over a trusted connection. Configure the secret on the business API as `HUNT_AUTH_GATEWAY_SECRET` (at least 32 characters). Keep it out of browser code and gateway logs. Enable `HUNT_SECURE_COOKIES=true` on the web service when using HTTPS. Existing anonymous searches stay local. Authenticated searches and job-linked offers require the owning account. The cached marketplace offers themselves are shared.
 
-Use the same `HUNT_EBAY_QUOTA_NAMESPACE`, quota settings, and durable Redis deployment for API and worker replicas using the same eBay credentials. The default allowance is 4,000 official eBay requests per deployment and 250 per account in 24-hour counter windows. The guard covers Browse, Taxonomy, and token requests. It is an app-side ceiling to configure against the assigned eBay quotas. Saved and cached offers spend zero upstream requests. The manual offer limits above also apply, with the authenticated account replacing the browser cookie when available. The private `GET /v1/quota` endpoint reports the request counters, configured ceilings, and recent cache-hit and rate-limit events. Configure production Redis persistence and alerts for quota errors.
+Use the same `HUNT_EBAY_QUOTA_NAMESPACE`, quota settings, and durable Redis deployment for Next.js replicas using the same eBay credentials. The default allowance is 4,000 official eBay requests per deployment and 250 per account in 24-hour counter windows. The guard covers Browse, Taxonomy, and token requests. It is an app-side ceiling to configure against the assigned eBay quotas. Saved and cached offers spend zero upstream requests. The manual offer limits above also apply, with the authenticated account replacing the browser cookie when available. Configure production Redis persistence and alerts for quota errors.
 
 Redis offer pages expire after 15 minutes. Automatic offer reuse defaults to observations from the last 24 hours (`HUNT_SAVED_OFFER_MAX_AGE_HOURS`). A search can still show its own historical result after that cutoff. Set `HUNT_SEARCH_RETENTION_DAYS=90` and `HUNT_OFFER_RETENTION_DAYS=30` to enable the suggested data retention policy. Both default to zero until configured. Cleanup runs in bounded batches and deletes only terminal searches and old marketplace snapshots. Review backups and data policy before enabling removal.
 
@@ -151,14 +118,13 @@ Redis offer pages expire after 15 minutes. Automatic offer reuse defaults to obs
 
 Completed searches show identifier coverage and separate views for new matching products and new matching offers on known products. The comparison uses listings saved before that search began for the same account and search settings. An offer without a catalog ID stays visible in All products. Possible duplicates flags similar titles for manual comparison and never merges listings by title. Model, size, and pack details appear when available in the original response or an item-detail lookup already made for the search.
 
-For recent aggregate coverage by requested category, use the private business API at `/v1/offer-identifier-coverage?marketplace=EBAY_US&days=30`. Inspect the results before picking categories for a live comparison. The coverage endpoint and result views issue no eBay requests.
 
 ## Verify the Next.js backend in a protected preview
 
 1. Back up the staging database and apply Alembic migrations through
    0008_browse_cursor. Alembic runs as a release task and does not require
    a long-running Python business API.
-2. Set HUNT_NEXTJS_BACKEND=true on the Vercel preview. Configure
+2. Configure
    HUNT_DATABASE_URL, HUNT_REDIS_URL, EBAY_CLIENT_ID, EBAY_CLIENT_SECRET,
    HUNT_AUTH_MODE=gateway, HUNT_AUTH_GATEWAY_SECRET, HUNT_SECURE_COOKIES=true,
    and a CRON_SECRET of at least 32 characters. Use Redis TLS for a

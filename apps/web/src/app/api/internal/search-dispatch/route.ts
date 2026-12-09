@@ -9,7 +9,6 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 
 export async function GET(request: Request) {
-  if (process.env.HUNT_NEXTJS_BACKEND !== "true" && process.env.HUNT_NEXTJS_DISPATCH !== "true") return new Response(null, { status: 404 });
   const secret = process.env.CRON_SECRET ?? "";
   const digest = (value: string) => createHash("sha256").update(value).digest();
   const actual = request.headers.get("authorization") ?? "";
@@ -28,7 +27,7 @@ export async function GET(request: Request) {
     `);
     const id = available.rows[0]?.id;
     const processed = id ? await runBrowseSearch(db, id, getEbayClient(), reserveEbayQuota, collectHistory) : false;
-    if (process.env.HUNT_NEXTJS_BACKEND === "true") await pruneExpiredData(db);
+    await pruneExpiredData(db);
     return Response.json({ processed: processed === true }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ detail: "Search dispatch unavailable." }, { status: 503 });

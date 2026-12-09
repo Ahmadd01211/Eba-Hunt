@@ -8,4 +8,4 @@ COPY services/sold-history-collector/pyproject.toml /app/services/sold-history-c
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv
 RUN uv sync --frozen --no-dev --package hunt-business-api
 ENV PATH="/opt/venv/bin:$PATH"
-CMD ["uvicorn", "hunt_business.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["alembic", "-c", "/app/services/business-api/alembic.ini", "upgrade", "head"]

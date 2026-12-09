@@ -1,1 +1,1 @@
-"""Hunt business-service persistence and API package."""
+"""Database schema metadata for the Alembic release task."""
