@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { demoModeEnabled } from "@/lib/demo-fixtures";
 import { offerBrowserId } from "@/lib/offer-browser";
-import { forwardJson, forwardToBusinessApi } from "@/lib/server-api";
+
+import { AccountError, resolveAccount } from "@/lib/account";
+import { EbayError } from "@/lib/ebay-client";
+import { OfferLimit, offerPage } from "@/lib/offers";
 
 async function offers(request: Request, context: { params: Promise<{ id: string; epid: string }> }) {
   const { id, epid } = await context.params;
@@ -17,11 +20,17 @@ async function offers(request: Request, context: { params: Promise<{ id: string;
     return NextResponse.json({ detail: "Cross-site offer lookups are unavailable." }, { status: 403 });
   }
   try {
-    return forwardJson(await forwardToBusinessApi(`/v1/searches/${id}/offers/${epid}?offset=${offset}`, {
-      method: request.method,
-      headers: { "X-Hunt-Browser": await offerBrowserId() },
-    }));
-  } catch {
+    const account = resolveAccount(request.headers);
+    const product = epid.startsWith("gtin-") ? "gtin:" + epid.slice(5) : "epid:" + epid;
+    const page = await offerPage(id, product, Number(offset), request.method === "POST", account, await offerBrowserId());
+    return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof OfferLimit) {
+      return NextResponse.json({ detail: error.message }, { status: 429, headers: { "Retry-After": String(error.seconds) } });
+    }
+    if (error instanceof AccountError || error instanceof EbayError) {
+      return NextResponse.json({ detail: error.message }, { status: error.status });
+    }
     return NextResponse.json({ detail: "Offer lookup is unavailable." }, { status: 503 });
   }
 }

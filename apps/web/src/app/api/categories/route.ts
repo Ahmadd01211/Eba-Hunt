@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 
-import { forwardJson, forwardToBusinessApi } from "@/lib/server-api";
 import { demoCategories, demoModeEnabled } from "@/lib/demo-fixtures";
+import { loadEbayCategories } from "@/lib/ebay-categories";
+import { AccountError } from "@/lib/account";
+import { EbayError } from "@/lib/ebay-client";
 
 export async function GET(request: Request) {
   const marketplace = new URL(request.url).searchParams.get("marketplace") ?? "";
@@ -10,11 +12,12 @@ export async function GET(request: Request) {
   }
   if (demoModeEnabled()) return NextResponse.json({ marketplace, categories: demoCategories });
   try {
-    const response = await forwardToBusinessApi(
-      `/v1/categories?marketplace=${encodeURIComponent(marketplace)}`,
-    );
-    return forwardJson(response);
-  } catch {
+    const categories = await loadEbayCategories(marketplace, request.headers);
+    return NextResponse.json({ marketplace, categories }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof EbayError || error instanceof AccountError) {
+      return NextResponse.json({ detail: error.message }, { status: error.status });
+    }
     return NextResponse.json({ detail: "The category service is unavailable." }, { status: 503 });
   }
 }

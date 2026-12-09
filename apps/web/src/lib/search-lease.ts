@@ -1,0 +1,93 @@
+import { randomUUID } from "node:crypto";
+import type { Client } from "pg";
+import type { components } from "./api-types.generated";
+
+type Queryable = Pick<Client, "query">;
+type Lease = { id: string; owner: string };
+type TerminalState = "completed" | "partial" | "failed";
+
+const activeLease = "id = $1::uuid AND lease_owner = $2 AND state = 'running' AND lease_expires_at > now()";
+
+export async function claimSearch(db: Queryable, id: string, seconds: number, runner: "python" | "nextjs" = "python"): Promise<Lease | null> {
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400) {
+    throw new RangeError("Invalid search lease duration.");
+  }
+
+  const owner = "nextjs-" + randomUUID();
+  const claimed = await db.query(`
+    UPDATE jobs SET state = 'running', lease_owner = $2,
+      lease_expires_at = now() + ($3::integer * interval '1 second'), updated_at = now()
+    WHERE id = $1::uuid AND runner = $4 AND (
+      state = 'queued' OR (state = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= now()))
+    )
+  `, [id, owner, seconds, runner]);
+  return claimed.rowCount === 1 ? { id, owner } : null;
+}
+
+export async function reserveSearchCall(db: Queryable, lease: Lease) {
+  const reserved = await db.query(`
+    UPDATE jobs SET budget_used = budget_used + 1, updated_at = now()
+    WHERE ${activeLease} AND deadline_at > now()
+      AND budget_used < (request_json ->> 'max_api_calls')::integer
+  `, [lease.id, lease.owner]);
+  return reserved.rowCount === 1;
+}
+
+export async function finishSearch(db: Queryable, lease: Lease, state: TerminalState, reason: string | null = null) {
+  const changed = await db.query(`
+    UPDATE jobs SET state = $3, lease_owner = NULL, lease_expires_at = NULL, updated_at = now(),
+      truncated = truncated OR $3 = 'partial',
+      reason_codes = CASE WHEN $4::text IS NULL OR reason_codes ? $4::text
+        THEN reason_codes ELSE reason_codes || jsonb_build_array($4::text) END
+    WHERE ${activeLease} AND $3 IN ('completed', 'partial', 'failed')
+  `, [lease.id, lease.owner, state, reason]);
+  return changed.rowCount === 1;
+}
+
+export async function saveSearchResult(
+  db: Queryable, lease: Lease, result: components["schemas"]["ListingResult"],
+) {
+  const saved = await db.query(`
+    WITH locked AS (
+      SELECT id, request_json FROM jobs WHERE ${activeLease} FOR UPDATE
+    ), inserted AS (
+      INSERT INTO job_results (job_id, item_id, result_json)
+      SELECT id, $3, $4::jsonb FROM locked
+      ON CONFLICT (job_id, item_id) DO NOTHING
+      RETURNING result_json
+    ), decisions AS (
+      SELECT existing.result_json ->> 'decision' AS decision
+      FROM job_results existing JOIN locked ON locked.id = existing.job_id
+      UNION ALL
+      SELECT result_json ->> 'decision' FROM inserted
+    ), counts AS (
+      SELECT count(*)::integer AS evaluated,
+        count(*) FILTER (WHERE decision = 'verified_match')::integer AS matched,
+        count(*) FILTER (WHERE decision = 'rejected')::integer AS rejected,
+        count(*) FILTER (WHERE decision = 'unverified')::integer AS unverified
+      FROM decisions
+    )
+    UPDATE jobs j SET
+      discovered = greatest(j.discovered, counts.evaluated),
+      evaluated = greatest(j.evaluated, counts.evaluated),
+      matched = greatest(j.matched, counts.matched),
+      rejected = greatest(j.rejected, counts.rejected),
+      unverified = greatest(j.unverified, counts.unverified),
+      updated_at = now()
+    FROM locked, counts WHERE j.id = locked.id
+  `, [lease.id, lease.owner, result.listing.item_id, JSON.stringify(result)]);
+  return saved.rowCount === 1;
+}
+
+export type BrowseCursor = {
+  categories: { category: string; offset: number }[];
+  reason: string | null;
+};
+
+export async function saveBrowseCursor(db: Queryable, lease: Lease, cursor: BrowseCursor) {
+  const changed = await db.query(`
+    UPDATE jobs SET browse_cursor = $3::jsonb, updated_at = now()
+    WHERE ${activeLease}
+  `, [lease.id, lease.owner, JSON.stringify(cursor)]);
+  return changed.rowCount === 1;
+}

@@ -65,7 +65,13 @@ if ($Action -eq "Build") {
             $env:HUNT_COLLECTOR_TOKEN = [Convert]::ToBase64String($bytes)
         }
     }
-    Invoke-Docker -Arguments ($compose + @("build", "business-api", "collector", "web")) | Out-Host
+    if (-not $env:CRON_SECRET) {
+        $bytes = [byte[]]::new(32)
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+        $env:CRON_SECRET = [Convert]::ToBase64String($bytes)
+    }
+    Invoke-Docker -Arguments ($compose + @("build", "migrate", "collector", "web")) | Out-Host
     Invoke-Docker -Arguments ($compose + @("up", "-d", "--no-build", "--wait", "--wait-timeout", "180")) | Out-Host
     Remove-OldHuntImages -Preview $false
 } else {

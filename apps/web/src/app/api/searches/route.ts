@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { forwardJson, forwardToBusinessApi } from "@/lib/server-api";
 import { demoModeEnabled, demoSearchJob } from "@/lib/demo-fixtures";
+
+import { AccountError, resolveAccount } from "@/lib/account";
+import { parseSearchRequest, SearchInputError } from "@/lib/search-input";
+import { createOwnedSearch, SearchConflict } from "@/lib/search-repository";
 
 export async function POST(request: Request) {
   const idempotencyKey = request.headers.get("Idempotency-Key")?.trim();
@@ -24,13 +27,24 @@ export async function POST(request: Request) {
     }
   }
   try {
-    const response = await forwardToBusinessApi("/v1/searches", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-      body,
+    if (request.headers.get("sec-fetch-site") === "cross-site") {
+      return NextResponse.json({ detail: "Cross-site requests are unavailable." }, { status: 403 });
+    }
+    const account = resolveAccount(request.headers);
+    const input = parseSearchRequest(JSON.parse(body));
+    const view = await createOwnedSearch(input, idempotencyKey, account);
+    return NextResponse.json(view, {
+      status: 202,
+      headers: { Location: "/api/searches/" + view.id, "Cache-Control": "no-store" },
     });
-    return forwardJson(response);
-  } catch {
+  } catch (error) {
+    if (error instanceof AccountError || error instanceof SearchConflict || error instanceof SearchInputError) {
+      const status = error instanceof AccountError ? error.status : error instanceof SearchConflict ? 409 : 422;
+      return NextResponse.json({ detail: error.message }, { status });
+    }
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ detail: "Invalid search request." }, { status: 422 });
+    }
     return NextResponse.json({ detail: "The search service is unavailable." }, { status: 503 });
   }
 }
