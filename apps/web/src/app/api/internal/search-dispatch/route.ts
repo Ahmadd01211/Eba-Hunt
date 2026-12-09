@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { getEbayClient, reserveEbayQuota } from "@/lib/ebay-categories";
+import { collectHistory } from "@/lib/history-client";
 import { database } from "@/lib/search-repository";
 import { runBrowseSearch } from "@/lib/search-runner";
 
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
       ORDER BY created_at, id LIMIT 1
     `);
     const id = available.rows[0]?.id;
-    const processed = id ? await runBrowseSearch(db, id, getEbayClient(), reserveEbayQuota) : false;
+    const processed = id ? await runBrowseSearch(db, id, getEbayClient(), reserveEbayQuota, collectHistory) : false;
     return Response.json({ processed: processed === true }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ detail: "Search dispatch unavailable." }, { status: 503 });

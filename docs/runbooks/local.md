@@ -163,4 +163,4 @@ Authorization: Bearer <CRON_SECRET>. Verify that the scheduler runs before
 accepting live traffic. Each call processes at most one eligible job. The
 database keeps queued jobs between invocations and allows expired leases to
 be reclaimed. Searches requiring balanced discovery, brand or delivery
-filters, or sold-history evidence still use the Python worker.
+filters still use the Python worker. Sold-history searches stay on the legacy worker unless HUNT_ENABLE_HISTORY=true is explicitly set. For a permitted collector integration, configure HUNT_COLLECTOR_URL and HUNT_COLLECTOR_TOKEN on Vercel. Hosted collector requests require HTTPS. Keep this flag disabled until live evidence is approved.

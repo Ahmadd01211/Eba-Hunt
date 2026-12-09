@@ -82,7 +82,8 @@ export async function createOwnedSearch(
   const canUseNextJs = !request.balance_categories && request.brand_filter === "any" &&
     request.include_brands.length === 0 && request.exclude_brands.length === 0 &&
     request.delivery_days === null &&
-    request.sales_windows.every((window) => window.minimum === null && window.maximum === null);
+    (process.env.HUNT_ENABLE_HISTORY === "true" ||
+      request.sales_windows.every((window) => window.minimum === null && window.maximum === null));
   const runner = process.env.HUNT_NEXTJS_DISPATCH === "true" && canUseNextJs ? "nextjs" : "python";
   const deadline = Number(process.env.HUNT_JOB_DEADLINE_SECONDS ?? "900");
   if (!Number.isInteger(deadline) || deadline < 1 || deadline > 86400) {
