@@ -12,14 +12,14 @@ export async function runBrowseSearch(
   ebay: Pick<ReturnType<typeof createEbayClient>, "searchCategory">,
   reserveQuota: (account: string | null) => Promise<void>,
 ) {
-  const lease = await claimSearch(db, id, 180);
-  if (!lease) return;
+  const lease = await claimSearch(db, id, 180, "nextjs");
+  if (!lease) return false;
   const snapshot = await db.query<{ request_json: unknown; account_id: string | null }>(
     "SELECT request_json, account_id FROM jobs WHERE id = $1 AND lease_owner = $2",
     [id, lease.owner],
   );
   const job = snapshot.rows[0];
-  if (!job) return;
+  if (!job) return false;
   const search = parseSearchRequest(job.request_json);
   // This runner covers one-category Browse only. The dispatcher must not route jobs
   // requiring balanced discovery or collector evidence to this implementation.
@@ -46,7 +46,7 @@ export async function runBrowseSearch(
       for (const raw of page.itemSummaries) {
         const result = evaluateBrowseListing(raw, search);
         if (!result || seen.has(result.listing.item_id)) continue;
-        if (!await saveSearchResult(db, lease, result)) return;
+        if (!await saveSearchResult(db, lease, result)) return false;
         seen.add(result.listing.item_id);
         if (seen.size >= search.candidate_depth) break;
       }
@@ -56,5 +56,5 @@ export async function runBrowseSearch(
   } catch (error) {
     reason = error instanceof SearchBudgetExhausted ? "api_budget_exhausted" : "discovery_unavailable";
   }
-  await finishSearch(db, lease, reason ? (seen.size || reason !== "discovery_unavailable" ? "partial" : "failed") : "completed", reason);
+  return finishSearch(db, lease, reason ? (seen.size || reason !== "discovery_unavailable" ? "partial" : "failed") : "completed", reason);
 }

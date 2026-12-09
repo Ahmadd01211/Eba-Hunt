@@ -8,7 +8,7 @@ type TerminalState = "completed" | "partial" | "failed";
 
 const activeLease = "id = $1::uuid AND lease_owner = $2 AND state = 'running' AND lease_expires_at > now()";
 
-export async function claimSearch(db: Queryable, id: string, seconds: number): Promise<Lease | null> {
+export async function claimSearch(db: Queryable, id: string, seconds: number, runner: "python" | "nextjs" = "python"): Promise<Lease | null> {
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400) {
     throw new RangeError("Invalid search lease duration.");
   }
@@ -17,10 +17,10 @@ export async function claimSearch(db: Queryable, id: string, seconds: number): P
   const claimed = await db.query(`
     UPDATE jobs SET state = 'running', lease_owner = $2,
       lease_expires_at = now() + ($3::integer * interval '1 second'), updated_at = now()
-    WHERE id = $1::uuid AND (
+    WHERE id = $1::uuid AND runner = $4 AND (
       state = 'queued' OR (state = 'running' AND (lease_expires_at IS NULL OR lease_expires_at <= now()))
     )
-  `, [id, owner, seconds]);
+  `, [id, owner, seconds, runner]);
   return claimed.rowCount === 1 ? { id, owner } : null;
 }
 

@@ -66,7 +66,7 @@ it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
       await client.query("BEGIN");
       const id = randomUUID();
       await client.query(
-        "INSERT INTO jobs (id, idempotency_key, request_hash, request_json, window_end, deadline_at) VALUES ($1, $2, 'test', $3, now(), now() + interval '1 minute')",
+        "INSERT INTO jobs (id, idempotency_key, request_hash, request_json, window_end, deadline_at, runner) VALUES ($1, $2, 'test', $3, now(), now() + interval '1 minute', 'nextjs')",
         [id, id, JSON.stringify({
           marketplace: "EBAY_US", category_id: "200", destination_zip: "10001",
           candidate_depth: 20, max_api_calls: 10, currency: "USD", sales_windows: [{ days: 30 }],

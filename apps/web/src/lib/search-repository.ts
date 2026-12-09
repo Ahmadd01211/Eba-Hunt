@@ -9,7 +9,7 @@ type JobView = components["schemas"]["JobView"];
 
 let pool: Pool | undefined;
 
-function database() {
+export function database() {
   const url = process.env.HUNT_DATABASE_URL;
   if (!url) throw new Error("Database is unconfigured.");
   pool ??= new Pool({
@@ -79,6 +79,11 @@ export async function createOwnedSearch(
   const scopedKey = account === null ? key :
     "account:" + createHash("sha256").update(account + ":" + key).digest("hex");
   const hash = searchRequestHash(request);
+  const canUseNextJs = !request.balance_categories && request.brand_filter === "any" &&
+    request.include_brands.length === 0 && request.exclude_brands.length === 0 &&
+    request.delivery_days === null &&
+    request.sales_windows.every((window) => window.minimum === null && window.maximum === null);
+  const runner = process.env.HUNT_NEXTJS_DISPATCH === "true" && canUseNextJs ? "nextjs" : "python";
   const deadline = Number(process.env.HUNT_JOB_DEADLINE_SECONDS ?? "900");
   if (!Number.isInteger(deadline) || deadline < 1 || deadline > 86400) {
     throw new Error("Invalid job deadline.");
@@ -88,12 +93,12 @@ export async function createOwnedSearch(
   try {
     await client.query("BEGIN");
     await client.query(`
-      INSERT INTO jobs (id, idempotency_key, account_id, request_hash, request_json, window_end, deadline_at)
-      VALUES ($1, $2, $3, $4, $5::jsonb, now(), now() + ($6::integer * interval '1 second'))
+      INSERT INTO jobs (id, idempotency_key, account_id, request_hash, request_json, window_end, deadline_at, runner)
+      VALUES ($1, $2, $3, $4, $5::jsonb, now(), now() + ($6::integer * interval '1 second'), $7)
       ON CONFLICT (idempotency_key) DO NOTHING
-    `, [randomUUID(), scopedKey, account, hash, JSON.stringify(request), deadline]);
-    const locked = await client.query<{ id: string; account_id: string | null; request_hash: string }>(
-      "SELECT id, account_id, request_hash FROM jobs WHERE idempotency_key = $1 FOR UPDATE",
+    `, [randomUUID(), scopedKey, account, hash, JSON.stringify(request), deadline, runner]);
+    const locked = await client.query<{ id: string; account_id: string | null; request_hash: string; runner: string }>(
+      "SELECT id, account_id, request_hash, runner FROM jobs WHERE idempotency_key = $1 FOR UPDATE",
       [scopedKey],
     );
     const row = locked.rows[0];
@@ -101,7 +106,9 @@ export async function createOwnedSearch(
       throw new SearchConflict("idempotency_key_conflict");
     }
     id = row.id;
-    await client.query("INSERT INTO outbox (job_id) VALUES ($1) ON CONFLICT (job_id) DO NOTHING", [id]);
+    if (row.runner === "python") {
+      await client.query("INSERT INTO outbox (job_id) VALUES ($1) ON CONFLICT (job_id) DO NOTHING", [id]);
+    }
     await client.query("COMMIT");
   } catch (error) {
     try {

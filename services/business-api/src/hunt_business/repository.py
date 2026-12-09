@@ -104,11 +104,12 @@ class JobRepository:
                 raise RuntimeError("job insert did not produce a durable row")
             if row.request_hash != request_hash or row.account_id != account_id:
                 raise IdempotencyConflict("idempotency key already belongs to a different request")
-            await session.execute(
-                insert(OutboxRow)
-                .values(job_id=row.id)
-                .on_conflict_do_nothing(index_elements=[OutboxRow.job_id])
-            )
+            if row.runner == "python":
+                await session.execute(
+                    insert(OutboxRow)
+                    .values(job_id=row.id)
+                    .on_conflict_do_nothing(index_elements=[OutboxRow.job_id])
+                )
             return await self._to_view(session, row)
 
     async def snapshot(self, job_id: UUID) -> JobSnapshot | None:
@@ -148,6 +149,7 @@ class JobRepository:
                         < func.now() - text(f"interval '{cooldown_seconds} seconds'"),
                     ),
                 )
+                .where(JobRow.runner == "python")
                 .order_by(JobRow.lease_expires_at)
                 .limit(limit)
                 .with_for_update(skip_locked=True)
@@ -286,7 +288,7 @@ class JobRepository:
         async with self.database.session() as session, session.begin():
             result = await session.execute(
                 update(JobRow)
-                .where(JobRow.id == job_id, claimable)
+                .where(JobRow.id == job_id, JobRow.runner == "python", claimable)
                 .values(
                     state="running",
                     lease_owner=owner,

@@ -152,3 +152,15 @@ Redis offer pages expire after 15 minutes. Automatic offer reuse defaults to obs
 Completed searches show identifier coverage and separate views for new matching products and new matching offers on known products. The comparison uses listings saved before that search began for the same account and search settings. An offer without a catalog ID stays visible in All products. Possible duplicates flags similar titles for manual comparison and never merges listings by title. Model, size, and pack details appear when available in the original response or an item-detail lookup already made for the search.
 
 For recent aggregate coverage by requested category, use the private business API at `/v1/offer-identifier-coverage?marketplace=EBAY_US&days=30`. Inspect the results before picking categories for a live comparison. The coverage endpoint and result views issue no eBay requests.
+
+## Test the Next.js Browse dispatcher
+
+Apply migration 0007 before enabling Next.js search writes. In a protected
+preview, set HUNT_NEXTJS_SEARCH_WRITES=true, HUNT_NEXTJS_SEARCH_READS=true,
+HUNT_NEXTJS_DISPATCH=true, and a CRON_SECRET of at least 32 characters.
+Configure a scheduler to call GET /api/internal/search-dispatch with
+Authorization: Bearer <CRON_SECRET>. Verify that the scheduler runs before
+accepting live traffic. Each call processes at most one eligible job. The
+database keeps queued jobs between invocations and allows expired leases to
+be reclaimed. Searches requiring balanced discovery, brand or delivery
+filters, or sold-history evidence still use the Python worker.
