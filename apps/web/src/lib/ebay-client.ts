@@ -1,6 +1,42 @@
 const origin = "https://api.ebay.com";
 const taxonomy = "/commerce/taxonomy/v1";
 
+const browse = "/buy/browse/v1";
+const countries = new Map([["EBAY_US", "US"], ["EBAY_GB", "GB"], ["EBAY_CA", "CA"], ["EBAY_AU", "AU"]]);
+
+type Market = { marketplace: string; destinationZip: string };
+type CategorySearch = {
+  categoryId: string;
+  limit: number;
+  offset: number;
+  minPrice: string | null;
+  maxPrice: string | null;
+  currency: string;
+  condition: "any" | "new" | "used";
+  excludeSellers: string[];
+};
+type Reserve = () => Promise<void>;
+
+function marketCountry(market: Market) {
+  const country = countries.get(market.marketplace);
+  if (!country || !/^[A-Za-z0-9](?:[A-Za-z0-9 -]{0,18}[A-Za-z0-9])?$/.test(market.destinationZip)) {
+    throw new EbayError(400, "Invalid marketplace or delivery postal code.");
+  }
+  return country;
+}
+
+function pageOptions(limit: number, offset: number) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200 ||
+      !Number.isInteger(offset) || offset < 0 || offset >= 10000 || offset % limit !== 0) {
+    throw new EbayError(400, "Invalid eBay page.");
+  }
+  return { limit: String(limit), offset: String(offset) };
+}
+
+function deliveryFilter(market: Market) {
+  return "deliveryCountry:" + marketCountry(market) + ",deliveryPostalCode:" + market.destinationZip;
+}
+
 export class EbayError extends Error {
   constructor(readonly status: number, detail: string) {
     super(detail);
@@ -53,7 +89,60 @@ export function createEbayClient(clientId: string, secret: string, transport = f
     }
   }
 
+  async function browseRequest(market: Market, path: string, reserve: Reserve) {
+    const country = marketCountry(market);
+    const authorization = "Bearer " + await getToken(reserve);
+    const body: unknown = await request(browse + path, reserve, {
+      headers: {
+        Authorization: authorization,
+        "X-EBAY-C-MARKETPLACE-ID": market.marketplace,
+        "X-EBAY-C-ENDUSERCTX": "contextualLocation=" +
+          encodeURIComponent("country=" + country + ",zip=" + market.destinationZip),
+      },
+    });
+    if (!body || typeof body !== "object" || Array.isArray(body) || ("errors" in body && body.errors)) {
+      throw new EbayError(502, "ebay_browse_invalid_response");
+    }
+    return body as Record<string, unknown>;
+  }
+
   return {
+    async searchCategory(market: Market, search: CategorySearch, reserve: Reserve) {
+      const { categoryId, minPrice, maxPrice, currency, condition, excludeSellers } = search;
+      if (!/^\d{1,16}$/.test(categoryId) ||
+          [minPrice, maxPrice].some((price) => price !== null && !/^\d+(?:\.\d+)?$/.test(price)) ||
+          !/^[A-Z]{3}$/.test(currency) || excludeSellers.length > 250 ||
+          excludeSellers.some((seller) => !/^[^\s|{},]{1,100}$/.test(seller))) {
+        throw new EbayError(400, "Invalid eBay category filters.");
+      }
+      const filters = [deliveryFilter(market)];
+      if (minPrice !== null || maxPrice !== null) {
+        const range = maxPrice === null ? minPrice : (minPrice ?? "") + ".." + maxPrice;
+        filters.push("price:[" + range + "]", "priceCurrency:" + currency);
+      }
+      if (condition === "new") filters.push("conditionIds:{1000}");
+      if (condition === "used") filters.push("conditions:{USED}");
+      if (excludeSellers.length) filters.push("excludeSellers:{" + excludeSellers.join("|") + "}");
+      const query = new URLSearchParams({
+        category_ids: categoryId, ...pageOptions(search.limit, search.offset), filter: filters.join(","),
+      });
+      return browseRequest(market, "/item_summary/search?" + query, reserve);
+    },
+
+    async searchProductOffers(market: Market, product: string, offset: number, reserve: Reserve) {
+      const identifier = /^(epid|gtin):(\d{1,32})$/.exec(product);
+      if (!identifier) throw new EbayError(400, "Invalid eBay catalog identifier.");
+      const query = new URLSearchParams({
+        [identifier[1]]: identifier[2], ...pageOptions(50, offset), filter: deliveryFilter(market),
+      });
+      return browseRequest(market, "/item_summary/search?" + query, reserve);
+    },
+
+    async itemDetails(market: Market, itemId: string, reserve: Reserve) {
+      if (!/^v1\|\d{9,15}\|\d{1,20}$/.test(itemId)) throw new EbayError(400, "Invalid eBay item ID.");
+      return browseRequest(market, "/item/" + encodeURIComponent(itemId), reserve);
+    },
+
     async categories(marketplace: string, reserve: () => Promise<void>) {
       const init = { headers: { Authorization: "Bearer " + await getToken(reserve) } };
       const tree = await request(

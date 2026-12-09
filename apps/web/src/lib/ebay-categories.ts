@@ -43,23 +43,29 @@ function getRedis() {
 
 let ebayClient: ReturnType<typeof createEbayClient> | undefined;
 
-export async function loadEbayCategories(marketplace: string, headers: Headers) {
-  const account = (resolveAccount(headers) ?? "local");
+export function getEbayClient() {
   const id = process.env.EBAY_CLIENT_ID;
   const secret = process.env.EBAY_CLIENT_SECRET;
   if (!id || !secret) throw new EbayError(503, "category_provider_unconfigured");
   ebayClient ??= createEbayClient(id, secret);
+  return ebayClient;
+}
+
+export async function reserveEbayQuota(account: string | null) {
   const prefix = "{" + (process.env.HUNT_EBAY_QUOTA_NAMESPACE ?? "hunt") + ":ebay-quota}";
-  return ebayClient.categories(marketplace, async () => {
-    const redis = await getRedis();
-    const result = await redis.eval(reserveScript, {
-      keys: [prefix + ":account:" + account, prefix + ":global"],
-      arguments: [
-        process.env.HUNT_EBAY_ACCOUNT_DAILY_LIMIT ?? "250",
-        process.env.HUNT_EBAY_GLOBAL_DAILY_LIMIT ?? "4000",
-      ],
-    });
-    if (result === 1 || result === 2) throw new EbayError(429, "eBay request allowance reached.");
-    if (result !== 0) throw new EbayError(503, "category_provider_unavailable");
+  const redis = await getRedis();
+  const result = await redis.eval(reserveScript, {
+    keys: [prefix + ":account:" + (account ?? "local"), prefix + ":global"],
+    arguments: [
+      process.env.HUNT_EBAY_ACCOUNT_DAILY_LIMIT ?? "250",
+      process.env.HUNT_EBAY_GLOBAL_DAILY_LIMIT ?? "4000",
+    ],
   });
+  if (result === 1 || result === 2) throw new EbayError(429, "eBay request allowance reached.");
+  if (result !== 0) throw new EbayError(503, "category_provider_unavailable");
+}
+
+export async function loadEbayCategories(marketplace: string, headers: Headers) {
+  const account = resolveAccount(headers);
+  return getEbayClient().categories(marketplace, () => reserveEbayQuota(account));
 }
