@@ -1,0 +1,54 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { expect, it } from "vitest";
+import { claimSearch, finishSearch, reserveSearchCall, saveSearchResult } from "./search-lease";
+
+it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
+  "rejects a second claim, limits calls, and fences writes from an expired owner",
+  async () => {
+    const client = new Client({
+      connectionString: "postgresql://hunt:local-dev-only@127.0.0.1:54329/hunt",
+      connectionTimeoutMillis: 3000,
+    });
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      const id = randomUUID();
+      await client.query(
+        "INSERT INTO jobs (id, idempotency_key, request_hash, request_json, window_end, deadline_at) VALUES ($1, $2, 'test', $3, now(), now() + interval '1 minute')",
+        [id, id, JSON.stringify({ max_api_calls: 1 })],
+      );
+      const first = await claimSearch(client, id, 60);
+      expect(first).not.toBeNull();
+      if (!first) throw new Error("Missing claim");
+      expect(await claimSearch(client, id, 60)).toBeNull();
+      expect(await reserveSearchCall(client, first)).toBe(true);
+      expect(await reserveSearchCall(client, first)).toBe(false);
+      await client.query("UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE id = $1", [id]);
+      const second = await claimSearch(client, id, 60);
+      expect(second).not.toBeNull();
+      if (!second) throw new Error("Missing replacement claim");
+      const observation = {
+        listing: {
+          item_id: "123456789", title: "Test listing", url: "https://example.test/item",
+          brand: null, currency: null, estimated_delivery_end: null, estimated_delivery_start: null,
+          price: null, shipping: null, seller_score: null, seller_username: null,
+        },
+        decision: "unverified" as const,
+        conditions: [],
+      };
+      expect(await saveSearchResult(client, first, observation)).toBe(false);
+      expect(await saveSearchResult(client, second, observation)).toBe(true);
+      expect(await saveSearchResult(client, second, observation)).toBe(true);
+      const progress = await client.query("SELECT evaluated, unverified FROM jobs WHERE id = $1", [id]);
+      expect(progress.rows).toEqual([{ evaluated: 1, unverified: 1 }]);
+      expect(await finishSearch(client, first, "completed")).toBe(false);
+      expect(await finishSearch(client, second, "completed")).toBe(true);
+      expect(await claimSearch(client, id, 60)).toBeNull();
+    } finally {
+      await client.query("ROLLBACK");
+      await client.end();
+    }
+  },
+);
