@@ -36,6 +36,18 @@ export default function HomePage() {
       setNotice("");
     } catch (error) {
       if (activeSearch.current !== id) return;
+      if (error instanceof ApiError && error.status === 404) {
+        activeSearch.current = null;
+        setLoadingSaved(false);
+        setJob(null);
+        setNotice("");
+        try {
+          if (localStorage.getItem(STORAGE_KEY) === id) localStorage.removeItem(STORAGE_KEY);
+        } catch {
+          // Storage may be unavailable.
+        }
+        return;
+      }
       setNotice(error instanceof ApiError ? error.message : "Could not refresh search status. Your last results are still shown.");
     } finally {
       if (pendingSearch.current === id) pendingSearch.current = null;
@@ -80,7 +92,7 @@ export default function HomePage() {
     <div className="research-workspace">
     <section id="search" className="panel search-panel" aria-label="Product filters"><SearchForm onCreated={handleCreated} /></section>
     <section id="results" className="results-section"><div className="section-title"><div><h2>Search results</h2></div>{job && <span className="job-id">Search {job.id.slice(0, 8)}</span>}</div>
-      {loadingSaved && !job && <div className="loading-state">Restoring your latest search…</div>}
+      {loadingSaved && !job && <div className="loading-state">Restoring your latest searchâ€¦</div>}
       {notice && <div className="notice notice-error" role="status"><span>{notice}</span><button type="button" onClick={() => {
         const id = activeSearch.current;
         if (id) void refresh(id);

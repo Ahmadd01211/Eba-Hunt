@@ -48,8 +48,17 @@ export function SearchForm({ onCreated }: SearchFormProps) {
     let active = true;
     getCategories(marketplace).then((result) => {
       if (active) { setCategories(result); setCategoryError(""); }
-    }).catch(() => {
-      if (active) setCategoryError("Categories could not be loaded. Retry once eBay connectivity is restored.");
+    }).catch((error: unknown) => {
+      if (!active) return;
+      if (error instanceof ApiError && error.status === 401) {
+        setCategoryError("Your session has ended. Reload this page to sign in again.");
+      } else if (error instanceof ApiError && error.status === 429) {
+        setCategoryError("The eBay request allowance has been reached. Try again later.");
+      } else if (error instanceof ApiError && error.message === "category_provider_unconfigured") {
+        setCategoryError("Category search is missing its server configuration.");
+      } else {
+        setCategoryError("Categories could not be loaded. Try again shortly.");
+      }
     });
     return () => { active = false; };
   }, [marketplace, categoryAttempt]);
@@ -172,7 +181,7 @@ export function SearchForm({ onCreated }: SearchFormProps) {
         <label>Include eBay sellers<input value={sellerInclusions} onChange={event=>setSellerInclusions(event.target.value)} placeholder="e.g. seller-one, seller-two" /></label>
         <label>Include brands<input value={brandInclusions} onChange={event=>setBrandInclusions(event.target.value)} placeholder="e.g. Nike, Adidas" /></label>
         <label>Exclude brands<input value={brandExclusions} onChange={event=>setBrandExclusions(event.target.value)} placeholder="e.g. Nike, Adidas" /></label>
-        <label>Exclude eBay sellers<input aria-label="Exclude eBay sellers" aria-describedby="exclude-sellers-note" value={sellerExclusions} onChange={(event) => setSellerExclusions(event.target.value)} placeholder="Comma-separated IDs · optional" maxLength={25_500} /><span className="field-note" id="exclude-sellers-note">Separate usernames with commas. Listings from these sellers are excluded.</span></label>
+        <label>Exclude eBay sellers<input aria-label="Exclude eBay sellers" aria-describedby="exclude-sellers-note" value={sellerExclusions} onChange={(event) => setSellerExclusions(event.target.value)} placeholder="Comma-separated IDs Â· optional" maxLength={25_500} /><span className="field-note" id="exclude-sellers-note">Separate usernames with commas. Listings from these sellers are excluded.</span></label>
         <label>Currency<input value="USD" readOnly /></label>
         <label>Candidate limit<input type="number" min="1" step="1" value={depth} onChange={(event) => setDepth(event.target.value)} required /></label>
         <label>API call budget<input type="number" min="1" step="1" value={calls} onChange={(event) => setCalls(event.target.value)} required /></label>
@@ -189,7 +198,7 @@ export function SearchForm({ onCreated }: SearchFormProps) {
         {presetMessage && <span className="preset-message" role="status">{presetMessage}</span>}
       </details>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="form-actions"><p>Choose a category and add any filters you need.</p><button type="submit" disabled={submitting}>{submitting ? "Starting…" : "Start search"}<span aria-hidden="true"> ↗</span></button></div>
+      <div className="form-actions"><p>Choose a category and add any filters you need.</p><button type="submit" disabled={submitting}>{submitting ? "Startingâ€¦" : "Start search"}<span aria-hidden="true"> â†—</span></button></div>
     </form>
   );
 }
