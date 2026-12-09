@@ -79,12 +79,10 @@ export async function createOwnedSearch(
   const scopedKey = account === null ? key :
     "account:" + createHash("sha256").update(account + ":" + key).digest("hex");
   const hash = searchRequestHash(request);
-  const canUseNextJs = !request.balance_categories && request.brand_filter === "any" &&
-    request.include_brands.length === 0 && request.exclude_brands.length === 0 &&
-    request.delivery_days === null &&
-    (process.env.HUNT_ENABLE_HISTORY === "true" ||
-      request.sales_windows.every((window) => window.minimum === null && window.maximum === null));
-  const runner = process.env.HUNT_NEXTJS_DISPATCH === "true" && canUseNextJs ? "nextjs" : "python";
+  const canUseNextJs = process.env.HUNT_ENABLE_HISTORY === "true" ||
+    request.sales_windows.every((window) => window.minimum === null && window.maximum === null);
+  const runner = process.env.HUNT_NEXTJS_BACKEND === "true" ||
+    (process.env.HUNT_NEXTJS_DISPATCH === "true" && canUseNextJs) ? "nextjs" : "python";
   const deadline = Number(process.env.HUNT_JOB_DEADLINE_SECONDS ?? "900");
   if (!Number.isInteger(deadline) || deadline < 1 || deadline > 86400) {
     throw new Error("Invalid job deadline.");

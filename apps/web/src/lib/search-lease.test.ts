@@ -55,7 +55,7 @@ it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
 );
 
 it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
-  "runs a queued Browse job to saved results with a mocked eBay response",
+  "resumes a balanced Browse job from its persisted leaf cursor",
   async () => {
     const client = new Client({
       connectionString: "postgresql://hunt:local-dev-only@127.0.0.1:54329/hunt",
@@ -69,24 +69,31 @@ it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
         "INSERT INTO jobs (id, idempotency_key, request_hash, request_json, window_end, deadline_at, runner) VALUES ($1, $2, 'test', $3, now(), now() + interval '1 minute', 'nextjs')",
         [id, id, JSON.stringify({
           marketplace: "EBAY_US", category_id: "200", destination_zip: "10001",
-          candidate_depth: 20, max_api_calls: 10, currency: "USD", sales_windows: [{ days: 30 }],
+          candidate_depth: 20, max_api_calls: 10, currency: "USD", balance_categories: true, sales_windows: [{ days: 30 }],
         })],
       );
+      await client.query("UPDATE jobs SET browse_cursor = $2::jsonb WHERE id = $1", [
+        id, JSON.stringify({ categories: [{ category: "201", offset: 2 }, { category: "202", offset: 1 }], reason: null }),
+      ]);
       const quota = vi.fn(async () => {});
+      const visited: string[] = [];
       await runBrowseSearch(client, id, {
+        async leafCategories() { throw new Error("Already checkpointed"); },
         async searchCategory(_market, _search, reserve) {
           await reserve();
-          return { itemSummaries: [{
+          visited.push(_search.categoryId + ":" + _search.offset);
+          return { next: _search.offset === 2, itemSummaries: [{
             itemId: "v1|123456789|0", title: "Test listing",
             itemWebUrl: "https://www.ebay.com/itm/123456789", price: { value: "12", currency: "USD" },
           }] };
         },
       }, quota);
       const job = await client.query("SELECT state, matched, budget_used FROM jobs WHERE id = $1", [id]);
-      expect(job.rows).toEqual([{ state: "completed", matched: 1, budget_used: 1 }]);
+      expect(job.rows).toEqual([{ state: "completed", matched: 1, budget_used: 3 }]);
       const results = await client.query("SELECT item_id FROM job_results WHERE job_id = $1", [id]);
       expect(results.rows).toEqual([{ item_id: "123456789" }]);
-      expect(quota).toHaveBeenCalledExactlyOnceWith(null);
+      expect(visited).toEqual(["201:2", "202:1", "201:3"]);
+      expect(quota).toHaveBeenCalledTimes(3);
     } finally {
       await client.query("ROLLBACK");
       await client.end();

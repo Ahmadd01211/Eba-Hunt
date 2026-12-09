@@ -4,46 +4,56 @@ import type { Client } from "pg";
 import { evaluateBrowseListing } from "./browse-result";
 import type { createEbayClient } from "./ebay-client";
 import { parseSearchRequest } from "./search-input";
-import { claimSearch, finishSearch, reserveSearchCall, saveSearchResult } from "./search-lease";
+import { claimSearch, finishSearch, reserveSearchCall, saveBrowseCursor, saveSearchResult, type BrowseCursor } from "./search-lease";
 
 class SearchBudgetExhausted extends Error {}
 
 export async function runBrowseSearch(
   db: Pick<Client, "query">,
   id: string,
-  ebay: Pick<ReturnType<typeof createEbayClient>, "searchCategory">,
+  ebay: Pick<ReturnType<typeof createEbayClient>, "searchCategory"> & Partial<Pick<ReturnType<typeof createEbayClient>, "leafCategories">>,
   reserveQuota: (account: string | null) => Promise<void>,
   collect?: (payload: components["schemas"]["CollectionRequest"]) => Promise<components["schemas"]["WindowEvidence"][]>,
 ) {
   const lease = await claimSearch(db, id, 180, "nextjs");
   if (!lease) return false;
-  const snapshot = await db.query<{ request_json: unknown; account_id: string | null; window_end: Date; deadline_at: Date }>(
-    "SELECT request_json, account_id, window_end, deadline_at FROM jobs WHERE id = $1 AND lease_owner = $2",
+  const snapshot = await db.query<{ request_json: unknown; account_id: string | null; window_end: Date; deadline_at: Date; browse_cursor: BrowseCursor | null }>(
+    "SELECT request_json, account_id, window_end, deadline_at, browse_cursor FROM jobs WHERE id = $1 AND lease_owner = $2",
     [id, lease.owner],
   );
   const job = snapshot.rows[0];
   if (!job) return false;
   const search = parseSearchRequest(job.request_json);
   const wantsHistory = search.sales_windows.some((w) => w.minimum !== null || w.maximum !== null);
-  if (search.balance_categories || (wantsHistory && !collect)) {
+  if ((wantsHistory && !collect) || !ebay.leafCategories) {
     await finishSearch(db, lease, "failed", "search_mode_not_migrated");
     return;
   }
   const market = { marketplace: search.marketplace, destinationZip: search.destination_zip };
-  const seen = new Set<string>();
-  const pageSize = 50;
-  let reason: string | null = null;
+  const existing = await db.query<{ item_id: string }>("SELECT item_id FROM job_results WHERE job_id = $1", [id]);
+  const seen = new Set(existing.rows.map((row) => row.item_id));
+  const pageSize = search.balance_categories ? 1 : Math.min(50, search.candidate_depth);
+  let reason = job.browse_cursor?.reason ?? null;
+  async function reserve() {
+    if (!await reserveSearchCall(db, lease!)) throw new SearchBudgetExhausted();
+    await reserveQuota(job.account_id);
+  }
   try {
-    for (let offset = 0; offset < 10000 && seen.size < search.candidate_depth; offset += pageSize) {
+    let categories = job.browse_cursor?.categories;
+    if (!categories && seen.size < search.candidate_depth) {
+      const taxonomy = await ebay.leafCategories(search.marketplace, search.category_id, reserve);
+      if (taxonomy.truncated) reason = "taxonomy_limit";
+      categories = taxonomy.leaves.map((category) => ({ category, offset: 0 }));
+      if (!await saveBrowseCursor(db, lease, { categories, reason })) return false;
+    }
+    while (categories?.length && seen.size < search.candidate_depth) {
+      const cursor = categories.shift()!;
       const page = await ebay.searchCategory(market, {
-        categoryId: search.category_id, limit: pageSize, offset, currency: search.currency,
+        categoryId: cursor.category, limit: pageSize, offset: cursor.offset, currency: search.currency,
         minPrice: search.min_price, maxPrice: search.max_price, condition: search.item_condition,
         excludeSellers: search.exclude_sellers,
-      }, async () => {
-        if (!await reserveSearchCall(db, lease)) throw new SearchBudgetExhausted();
-        await reserveQuota(job.account_id);
-      });
-      if (page.total === 0 && page.itemSummaries === undefined) break;
+      }, reserve);
+      if (page.total === 0 && page.itemSummaries === undefined) page.itemSummaries = [];
       if (!Array.isArray(page.itemSummaries)) throw new Error("Invalid Browse response.");
       for (const raw of page.itemSummaries) {
         const result = evaluateBrowseListing(raw, search);
@@ -66,8 +76,13 @@ export async function runBrowseSearch(
         seen.add(result.listing.item_id);
         if (seen.size >= search.candidate_depth) break;
       }
-      if (page.itemSummaries.length < pageSize || !page.next) break;
-      if (offset + pageSize >= 10000) reason = "browse_offset_limit";
+      if (page.itemSummaries.length >= pageSize && page.next) {
+        cursor.offset += pageSize;
+        if (cursor.offset >= 10000) reason = "browse_offset_limit";
+        else if (search.balance_categories) categories.push(cursor);
+        else categories.unshift(cursor);
+      }
+      if (!await saveBrowseCursor(db, lease, { categories, reason })) return false;
     }
   } catch (error) {
     reason = error instanceof SearchBudgetExhausted ? "api_budget_exhausted" : "discovery_unavailable";

@@ -143,6 +143,35 @@ export function createEbayClient(clientId: string, secret: string, transport = f
       return browseRequest(market, "/item/" + encodeURIComponent(itemId), reserve);
     },
 
+    async leafCategories(marketplace: string, categoryId: string, reserve: Reserve) {
+      if (!/^\d{1,16}$/.test(categoryId)) throw new EbayError(400, "Invalid category ID.");
+      const init = { headers: { Authorization: "Bearer " + await getToken(reserve) } };
+      const tree = await request(taxonomy + "/get_default_category_tree_id?marketplace_id=" +
+        encodeURIComponent(marketplace), reserve, init);
+      if (typeof tree?.categoryTreeId !== "string" || !/^\d+$/.test(tree.categoryTreeId)) {
+        throw new EbayError(502, "category_tree_invalid");
+      }
+      const body = await request(taxonomy + "/category_tree/" + tree.categoryTreeId +
+        "/get_category_subtree?category_id=" + categoryId, reserve, init);
+      const stack: unknown[] = [body?.categorySubtreeNode];
+      const seen = new Set<string>();
+      const leaves: string[] = [];
+      while (stack.length && seen.size < 10000 && leaves.length < 100) {
+        const node = stack.pop() as { category?: { categoryId?: unknown }; leafCategoryTreeNode?: boolean; childCategoryTreeNodes?: unknown[] };
+        const id = node?.category?.categoryId;
+        if (typeof id !== "string" || !/^\d{1,16}$/.test(id) || seen.has(id)) continue;
+        seen.add(id);
+        if (node.leafCategoryTreeNode === true) leaves.push(id);
+        else if (Array.isArray(node.childCategoryTreeNodes)) {
+          for (let index = Math.min(node.childCategoryTreeNodes.length, 10001) - 1; index >= 0; index--) {
+            stack.push(node.childCategoryTreeNodes[index]);
+          }
+        }
+      }
+      if (!leaves.length) throw new EbayError(502, "category_tree_invalid");
+      return { leaves, truncated: stack.length > 0 };
+    },
+
     async categories(marketplace: string, reserve: () => Promise<void>) {
       const init = { headers: { Authorization: "Bearer " + await getToken(reserve) } };
       const tree = await request(

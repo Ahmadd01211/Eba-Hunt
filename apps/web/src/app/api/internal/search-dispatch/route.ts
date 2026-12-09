@@ -2,13 +2,14 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { getEbayClient, reserveEbayQuota } from "@/lib/ebay-categories";
 import { collectHistory } from "@/lib/history-client";
 import { database } from "@/lib/search-repository";
+import { pruneExpiredData } from "@/lib/retention";
 import { runBrowseSearch } from "@/lib/search-runner";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
 export async function GET(request: Request) {
-  if (process.env.HUNT_NEXTJS_DISPATCH !== "true") return new Response(null, { status: 404 });
+  if (process.env.HUNT_NEXTJS_BACKEND !== "true" && process.env.HUNT_NEXTJS_DISPATCH !== "true") return new Response(null, { status: 404 });
   const secret = process.env.CRON_SECRET ?? "";
   const digest = (value: string) => createHash("sha256").update(value).digest();
   const actual = request.headers.get("authorization") ?? "";
@@ -27,6 +28,7 @@ export async function GET(request: Request) {
     `);
     const id = available.rows[0]?.id;
     const processed = id ? await runBrowseSearch(db, id, getEbayClient(), reserveEbayQuota, collectHistory) : false;
+    if (process.env.HUNT_NEXTJS_BACKEND === "true") await pruneExpiredData(db);
     return Response.json({ processed: processed === true }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ detail: "Search dispatch unavailable." }, { status: 503 });

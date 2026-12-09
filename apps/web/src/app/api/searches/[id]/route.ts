@@ -11,7 +11,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return NextResponse.json({ detail: "Invalid search ID." }, { status: 400 });
   if (demoModeEnabled()) return NextResponse.json({ ...demoSearchJob, id });
   try {
-    if (process.env.HUNT_NEXTJS_SEARCH_READS === "true") {
+    if (process.env.HUNT_NEXTJS_BACKEND === "true" || process.env.HUNT_NEXTJS_SEARCH_READS === "true") {
       const view = await readOwnedSearch(id, resolveAccount(request.headers));
       return NextResponse.json(view ?? { detail: "search_not_found" }, {
         status: view ? 200 : 404,

@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     }
   }
   try {
-    if (process.env.HUNT_NEXTJS_SEARCH_WRITES === "true") {
+    if (process.env.HUNT_NEXTJS_BACKEND === "true" || process.env.HUNT_NEXTJS_SEARCH_WRITES === "true") {
       if (request.headers.get("sec-fetch-site") === "cross-site") {
         return NextResponse.json({ detail: "Cross-site requests are unavailable." }, { status: 403 });
       }

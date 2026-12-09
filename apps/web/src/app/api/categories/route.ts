@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   }
   if (demoModeEnabled()) return NextResponse.json({ marketplace, categories: demoCategories });
   try {
-    if (process.env.HUNT_NEXTJS_CATEGORIES === "true") {
+    if (process.env.HUNT_NEXTJS_BACKEND === "true" || process.env.HUNT_NEXTJS_CATEGORIES === "true") {
       const categories = await loadEbayCategories(marketplace, request.headers);
       return NextResponse.json({ marketplace, categories }, { headers: { "Cache-Control": "no-store" } });
     }

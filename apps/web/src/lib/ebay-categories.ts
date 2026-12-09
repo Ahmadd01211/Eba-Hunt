@@ -24,7 +24,7 @@ function newRedisClient(url: string) {
 
 let redisConnection: Promise<ReturnType<typeof newRedisClient>> | undefined;
 
-function getRedis() {
+export function getRedis() {
   if (!redisConnection) {
     const url = process.env.HUNT_REDIS_URL;
     if (!url) throw new EbayError(503, "category_provider_unconfigured");

@@ -49,7 +49,7 @@ export async function saveSearchResult(
 ) {
   const saved = await db.query(`
     WITH locked AS (
-      SELECT id FROM jobs WHERE ${activeLease} FOR UPDATE
+      SELECT id, request_json FROM jobs WHERE ${activeLease} FOR UPDATE
     ), inserted AS (
       INSERT INTO job_results (job_id, item_id, result_json)
       SELECT id, $3, $4::jsonb FROM locked
@@ -77,4 +77,17 @@ export async function saveSearchResult(
     FROM locked, counts WHERE j.id = locked.id
   `, [lease.id, lease.owner, result.listing.item_id, JSON.stringify(result)]);
   return saved.rowCount === 1;
+}
+
+export type BrowseCursor = {
+  categories: { category: string; offset: number }[];
+  reason: string | null;
+};
+
+export async function saveBrowseCursor(db: Queryable, lease: Lease, cursor: BrowseCursor) {
+  const changed = await db.query(`
+    UPDATE jobs SET browse_cursor = $3::jsonb, updated_at = now()
+    WHERE ${activeLease}
+  `, [lease.id, lease.owner, JSON.stringify(cursor)]);
+  return changed.rowCount === 1;
 }

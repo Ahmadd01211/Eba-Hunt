@@ -153,14 +153,28 @@ Completed searches show identifier coverage and separate views for new matching 
 
 For recent aggregate coverage by requested category, use the private business API at `/v1/offer-identifier-coverage?marketplace=EBAY_US&days=30`. Inspect the results before picking categories for a live comparison. The coverage endpoint and result views issue no eBay requests.
 
-## Test the Next.js Browse dispatcher
+## Verify the Next.js backend in a protected preview
 
-Apply migration 0007 before enabling Next.js search writes. In a protected
-preview, set HUNT_NEXTJS_SEARCH_WRITES=true, HUNT_NEXTJS_SEARCH_READS=true,
-HUNT_NEXTJS_DISPATCH=true, and a CRON_SECRET of at least 32 characters.
-Configure a scheduler to call GET /api/internal/search-dispatch with
-Authorization: Bearer <CRON_SECRET>. Verify that the scheduler runs before
-accepting live traffic. Each call processes at most one eligible job. The
-database keeps queued jobs between invocations and allows expired leases to
-be reclaimed. Searches requiring balanced discovery, brand or delivery
-filters still use the Python worker. Sold-history searches stay on the legacy worker unless HUNT_ENABLE_HISTORY=true is explicitly set. For a permitted collector integration, configure HUNT_COLLECTOR_URL and HUNT_COLLECTOR_TOKEN on Vercel. Hosted collector requests require HTTPS. Keep this flag disabled until live evidence is approved.
+1. Back up the staging database and apply Alembic migrations through
+   0008_browse_cursor. Alembic runs as a release task and does not require
+   a long-running Python business API.
+2. Set HUNT_NEXTJS_BACKEND=true on the Vercel preview. Configure
+   HUNT_DATABASE_URL, HUNT_REDIS_URL, EBAY_CLIENT_ID, EBAY_CLIENT_SECRET,
+   HUNT_AUTH_MODE=gateway, HUNT_AUTH_GATEWAY_SECRET, HUNT_SECURE_COOKIES=true,
+   and a CRON_SECRET of at least 32 characters. Use Redis TLS for a
+   public-network connection. Route access through the trusted sign-in
+   gateway, which must strip client-supplied Hunt authentication headers.
+3. Configure a scheduler to call GET /api/internal/search-dispatch with
+   Authorization: Bearer <CRON_SECRET>. Verify that jobs continue after
+   the browser closes and confirm an expired worker lease can be reclaimed.
+   The scheduler must run frequently enough for the configured job deadline.
+4. Smoke-test categories, balanced search, results, account isolation, CSV
+   export, saved offers, and loading more offers. Keep the existing Python
+   business worker running until any jobs it owns are drained.
+5. Host the private Python scraper separately. When live history evidence
+   has been approved, set HUNT_ENABLE_HISTORY=true, HUNT_COLLECTOR_URL to
+   its HTTPS service endpoint, and HUNT_COLLECTOR_TOKEN to the shared
+   token. Until then, searches use unknown evidence for sold-history checks.
+
+Do not point the production domain at this preview before completing the
+hosted checks. Retention remains off when its configured day counts are zero.
