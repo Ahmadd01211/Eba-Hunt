@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash, randomUUID } from "node:crypto";
+import { searchRequestHash, type parseSearchRequest } from "./search-input";
 import { Pool } from "pg";
 import type { components } from "./api-types.generated";
 
@@ -65,4 +67,54 @@ export async function readOwnedSearch(id: string, account: string | null) {
     ) AS view FROM job j
   `, [id, account, process.env.HUNT_SAVED_OFFER_MAX_AGE_HOURS ?? "24"]);
   return result.rows[0]?.view ?? null;
+}
+
+export class SearchConflict extends Error {}
+
+export async function createOwnedSearch(
+  request: ReturnType<typeof parseSearchRequest>,
+  key: string,
+  account: string | null,
+) {
+  const scopedKey = account === null ? key :
+    "account:" + createHash("sha256").update(account + ":" + key).digest("hex");
+  const hash = searchRequestHash(request);
+  const deadline = Number(process.env.HUNT_JOB_DEADLINE_SECONDS ?? "900");
+  if (!Number.isInteger(deadline) || deadline < 1 || deadline > 86400) {
+    throw new Error("Invalid job deadline.");
+  }
+  const client = await database().connect();
+  let id: string;
+  try {
+    await client.query("BEGIN");
+    await client.query(`
+      INSERT INTO jobs (id, idempotency_key, account_id, request_hash, request_json, window_end, deadline_at)
+      VALUES ($1, $2, $3, $4, $5::jsonb, now(), now() + ($6::integer * interval '1 second'))
+      ON CONFLICT (idempotency_key) DO NOTHING
+    `, [randomUUID(), scopedKey, account, hash, JSON.stringify(request), deadline]);
+    const locked = await client.query<{ id: string; account_id: string | null; request_hash: string }>(
+      "SELECT id, account_id, request_hash FROM jobs WHERE idempotency_key = $1 FOR UPDATE",
+      [scopedKey],
+    );
+    const row = locked.rows[0];
+    if (!row || row.account_id !== account || row.request_hash !== hash) {
+      throw new SearchConflict("idempotency_key_conflict");
+    }
+    id = row.id;
+    await client.query("INSERT INTO outbox (job_id) VALUES ($1) ON CONFLICT (job_id) DO NOTHING", [id]);
+    await client.query("COMMIT");
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      client.release(true);
+      throw error;
+    }
+    client.release();
+    throw error;
+  }
+  client.release();
+  const view = await readOwnedSearch(id, account);
+  if (!view) throw new Error("Search became unavailable.");
+  return view;
 }
