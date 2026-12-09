@@ -323,6 +323,21 @@ This operationalizes approved direction; it is not the missing original checklis
 - [ ] Run the complete browser suite in a clean local environment; rebuild connected API/worker/web services and smoke-test local health (Docker Engine unavailable during this run).
 - [ ] Keep the live history access gate unchanged until authorized stable access and pagination/coverage are evidenced.
 
+### Phase 2.3 — Filter by estimated delivery window
+
+**Scope:** Add optional inclusive earliest/latest estimated-delivery dates. Browse returns `shippingOptions.minEstimatedDeliveryDate` and `maxEstimatedDeliveryDate`; the business API preserves those dates in each listing and evaluates the requested date bounds locally. When both bounds are selected, the entire returned estimate must fit inside them. When only one bound is selected, the corresponding estimate endpoint must satisfy it. Missing or malformed required estimates are unresolved and cannot pass. The UI and CSV show the estimate as unguaranteed. This is a post-discovery filter, so it can return fewer listings than the candidate limit; it does not widen candidate/API budgets or claim an exhaustive search. No live Browse entitlement is inferred.
+
+**Upstream reference:** [Browse item search](https://developer.ebay.com/develop/api/buy/browse_api/item/search) documents the shipping estimate fields in `shippingOptions`; the existing destination ZIP and contextual-location request are retained. eBay does not document this ETA range as an upstream search filter, so Hunt evaluates it against returned estimates.
+
+**Files:** `packages/contracts/src/hunt_contracts/models.py` and generated `openapi.json`; `services/business-api/src/hunt_business/{discovery.py,prefilter.py}`; `tests/{contracts/test_models.py,unit/test_discovery.py,unit/test_prefilter.py}`; `apps/web/src/components/{SearchForm.tsx,SearchForm.test.tsx,ResultTable.tsx,ResultTable.test.tsx}`; `apps/web/src/lib/{api-types.generated.ts,search-presets.ts,search-presets.test.ts,csv-export.ts,csv-export.test.ts}`; `apps/web/tests/search.spec.ts`.
+
+- [x] Add failing contract, discovery mapping, filtering, UI submission, result display, CSV and legacy-preset migration tests; confirm failures before implementation.
+- [x] Preserve timezone-aware eBay estimate timestamps as marketplace date strings; reject inverted request/listing date ranges; mark missing estimates unresolved; pass only estimates fully inside active inclusive bounds.
+- [x] Add the date controls to browser-local saved presets while loading existing version-1 presets with blank delivery bounds.
+- [x] Run full offline verification: Python `260 passed, 47 deselected`; web unit `34 passed`; Playwright `14 passed`; TypeScript check and production build passed; Ruff check and format passed.
+- [x] Rebuild connected Compose services and smoke-test both web profiles (`HTTP 200`, delivery controls present) plus API OpenAPI fields. No live eBay request was made.
+- [ ] Keep live history/parser feasibility and deployment gates unchanged.
+
 **Phase 3:** accounts/ownership, saved searches, refreshes, immutable snapshots, comparisons, exports and analytics; depend on stable evidence schema. Preserve partial evidence in snapshots/exports; plan account isolation and safe spreadsheet exports explicitly.
 
 ### Phase 3.1 — Export search evidence as CSV

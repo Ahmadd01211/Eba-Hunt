@@ -9,34 +9,52 @@ import { ApiError, getSearch } from "@/lib/api";
 import type { JobView } from "@/lib/api-types";
 
 const STORAGE_KEY = "hunt.last-search-id";
+function rememberSearch(id: string) {
+  try {
+    localStorage.setItem(STORAGE_KEY, id);
+  } catch {
+    // Search still works when browser storage is unavailable.
+  }
+}
+
 const terminalStates = new Set<JobView["state"]>(["completed", "partial", "failed"]);
 
 export default function HomePage() {
   const [job, setJob] = useState<JobView | null>(null);
   const [notice, setNotice] = useState("");
   const [loadingSaved, setLoadingSaved] = useState(true);
-  const requestInFlight = useRef(false);
+  const activeSearch = useRef<string | null>(null);
+  const pendingSearch = useRef<string | null>(null);
 
   const refresh = useCallback(async (id: string, quiet = false) => {
-    if (requestInFlight.current) return;
-    requestInFlight.current = true;
+    if (activeSearch.current !== id || pendingSearch.current === id) return;
+    pendingSearch.current = id;
     try {
       const next = await getSearch(id);
+      if (activeSearch.current !== id) return;
       setJob(next);
       setNotice("");
-      if (terminalStates.has(next.state)) localStorage.setItem(STORAGE_KEY, next.id);
     } catch (error) {
+      if (activeSearch.current !== id) return;
       setNotice(error instanceof ApiError ? error.message : "Could not refresh search status. Your last results are still shown.");
     } finally {
-      requestInFlight.current = false;
-      if (!quiet) setLoadingSaved(false);
+      if (pendingSearch.current === id) pendingSearch.current = null;
+      if (!quiet && activeSearch.current === id) setLoadingSaved(false);
     }
   }, []);
 
   useEffect(() => {
-    const savedId = localStorage.getItem(STORAGE_KEY);
-    if (savedId) void refresh(savedId);
-    else setLoadingSaved(false);
+    try {
+      const savedId = localStorage.getItem(STORAGE_KEY);
+      if (savedId) {
+        activeSearch.current = savedId;
+        void refresh(savedId);
+        return;
+      }
+    } catch {
+      // The browser can deny storage access.
+    }
+    setLoadingSaved(false);
   }, [refresh]);
 
   useEffect(() => {
@@ -46,22 +64,33 @@ export default function HomePage() {
   }, [job?.id, job?.state, refresh]);
 
   const handleCreated = (created: JobView) => {
-    localStorage.setItem(STORAGE_KEY, created.id);
+    activeSearch.current = created.id;
+    rememberSearch(created.id);
+    setLoadingSaved(false);
     setJob(created);
     setNotice("");
     void refresh(created.id, true);
+    if (window.matchMedia("(max-width:1000px)").matches) window.setTimeout(() => document.getElementById("results")?.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth", block:"start"}), 100);
   };
 
   return <main className="shell">
+    <a className="skip-link" href="#results">Skip to results</a>
     <header className="topbar"><a className="brand" href="/" aria-label="Hunt home"><span className="brand-mark">H</span><span>hunt<span className="brand-dot">.</span></span></a><nav aria-label="Main navigation"><a href="#search">Product research</a><a href="#results">Results</a></nav><span className="service-status"><i /> Research workspace</span></header>
-    <section className="hero"><div className="hero-copy"><p className="eyebrow">MARKET RESEARCH, WITH RECEIPTS</p><h1>Find products with<br /><span>real demand signals.</span></h1><p>Search eBay listings against your filters, then review sales history with clear coverage and uncertainty.</p><div className="hero-chips"><span>Filter results</span><span>Inspect sales evidence</span><span>Know what is missing</span></div></div><div className="hero-art" aria-hidden="true"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-card"><span className="art-card-icon">↗</span><span>Demand signal</span><strong>Evidence first</strong><div className="art-bars"><i/><i/><i/><i/><i/><i/><i/></div></div><div className="art-tag">Live search workflow</div></div></section>
-    <section id="search" className="panel search-panel"><SearchForm onCreated={handleCreated} /></section>
-    <section id="results" className="results-section"><div className="section-title"><div><p className="eyebrow">YOUR WORKSPACE</p><h2>Search results</h2></div>{job && <span className="job-id">Search {job.id.slice(0, 8)}</span>}</div>
+    <section className="workspace-heading"><div><h1>Listing research</h1><p>Choose a category, then compare listings by price, seller feedback, and delivery.</p></div><span className="market-badge"><span aria-hidden="true">US</span> eBay United States <small>USD</small></span></section>
+    <div className="research-workspace">
+    <section id="search" className="panel search-panel" aria-label="Product filters"><SearchForm onCreated={handleCreated} /></section>
+    <section id="results" className="results-section"><div className="section-title"><div><h2>Search results</h2></div>{job && <span className="job-id">Search {job.id.slice(0, 8)}</span>}</div>
       {loadingSaved && !job && <div className="loading-state">Restoring your latest search…</div>}
-      {notice && <div className="notice notice-error" role="status"><span>{notice}</span><button type="button" onClick={() => job && void refresh(job.id)}>Retry</button></div>}
-      {job && <><JobProgress job={job} /><ResultTable results={job.results ?? []} searchId={job.id} /></>}
+      {notice && <div className="notice notice-error" role="status"><span>{notice}</span><button type="button" onClick={() => {
+        const id = activeSearch.current;
+        if (id) void refresh(id);
+      }}>Retry</button></div>}
+      {job && <><JobProgress job={job} />{job.results?.length || !terminalStates.has(job.state) || !job.reason_codes?.includes("previous_listings_skipped")
+        ? <ResultTable results={job.results ?? []} relatedOffers={job.related_offers} searchId={job.id} searchHistory={job.search_history} loadSavedOffers={terminalStates.has(job.state)} />
+        : <div className="empty-results"><h3>No unseen listings found</h3><p>Listings returned by earlier searches with the same settings were skipped. Try adjusting your filters or checking again later.</p></div>}</>}
       {!job && !loadingSaved && <ResultTable results={[]} />}
     </section>
-    <footer><span className="brand small"><span className="brand-mark">H</span><span>hunt<span className="brand-dot">.</span></span></span><p>Product research built around transparent evidence.</p><span>History availability can vary by listing.</span></footer>
+    </div>
+    <footer><span className="brand small"><span className="brand-mark">H</span><span>hunt<span className="brand-dot">.</span></span></span><p>Find products. Compare clearly.</p><span>eBay US listings | Prices and delivery can change.</span></footer>
   </main>;
 }

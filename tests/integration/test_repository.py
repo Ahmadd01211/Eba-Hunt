@@ -355,3 +355,163 @@ async def test_concurrent_result_saves_keep_progress_accurate(repository):
     assert recovered.progress.evaluated == 12
     assert recovered.progress.matched == 12
     assert len(recovered.results) == 12
+
+async def test_current_offer_keeps_latest_observation(repository):
+    from hunt_business.offer_repository import OfferRepository
+
+    offers = OfferRepository(repository.database)
+    search = request()
+    item_id = str(uuid4().int % 10**14 + 10**14)
+    original = result(item_id).listing
+    product = f"epid:{uuid4().int % 10**19}"
+    original.attributes["product_key"] = product
+    refreshed = original.model_copy(update={"price": Decimal("11.00")})
+    await offers.save(search, [refreshed], datetime(2026, 1, 2, tzinfo=UTC))
+    await offers.save(search, [original], datetime(2026, 1, 1, tzinfo=UTC))
+
+    stored = await offers.get_grouped(search.marketplace, [product])
+    assert len(stored) == 1
+    assert stored[0].item_id == item_id
+    assert Decimal(stored[0].listing_json["price"]) == Decimal("11.00")
+    assert stored[0].destination_zip == search.destination_zip
+
+
+async def test_offer_limits_are_atomic_and_rejected_requests_do_not_increment():
+    from redis.asyncio import Redis
+
+    from hunt_business.offer_service import RESERVE_LOOKUP
+
+    prefix = f"hunt:test:offer-quota:{uuid4()}"
+    first, second, global_key = (f"{prefix}:{suffix}" for suffix in ("first", "second", "global"))
+    async with Redis(host="127.0.0.1", port=56380) as redis:
+        try:
+            attempts = await asyncio.gather(
+                *(redis.eval(RESERVE_LOOKUP, 2, first, global_key, 2, 3) for _ in range(6))
+            )
+            assert attempts.count(-1) == 2
+            assert all(0 < value <= 3600 for value in attempts if value != -1)
+            assert await redis.eval(RESERVE_LOOKUP, 2, second, global_key, 2, 3) == -1
+            assert 0 < await redis.eval(RESERVE_LOOKUP, 2, second, global_key, 2, 3) <= 86400
+            assert int(await redis.get(global_key)) == 3
+            assert int(await redis.get(second)) == 1
+        finally:
+            await redis.delete(first, second, global_key)
+
+async def test_account_ownership_scopes_idempotency_and_offer_routes(repository, monkeypatch):
+    import httpx
+
+    from hunt_business.app import create_app
+
+    secret = "test-gateway-secret-for-account-isolation"
+    monkeypatch.setenv("HUNT_AUTH_MODE", "gateway")
+    monkeypatch.setenv("HUNT_AUTH_GATEWAY_SECRET", secret)
+    app = create_app(repository=repository, queue=object())
+    account_a = {"X-Hunt-Account": "issuer:alice", "X-Hunt-Gateway-Secret": secret}
+    account_b = {"X-Hunt-Account": "issuer:bob", "X-Hunt-Gateway-Secret": secret}
+    key = unique_key("gateway")
+    payload = request().model_dump(mode="json")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post("/v1/searches", json=payload, headers={"Idempotency-Key": key})).status_code == 401
+        first = await client.post("/v1/searches", json=payload, headers={**account_a, "Idempotency-Key": key})
+        other = await client.post("/v1/searches", json=payload, headers={**account_b, "Idempotency-Key": key})
+        assert first.status_code == other.status_code == 202
+        assert first.json()["id"] != other.json()["id"]
+        job = f"/v1/searches/{first.json()['id']}"
+        assert (await client.get(job, headers=account_a)).status_code == 200
+        assert (await client.get(job, headers=account_b)).status_code == 404
+        assert (await client.get(job + "/offers", headers=account_b)).status_code == 404
+        assert (await client.post(job + "/offers/1234", headers=account_b)).status_code == 404
+
+
+async def test_quota_is_shared_across_clients_and_accounts(monkeypatch):
+    from redis.asyncio import Redis
+
+    from hunt_business.quota import EbayQuota, QuotaError
+
+    monkeypatch.setenv("HUNT_EBAY_QUOTA_NAMESPACE", f"quota-test-{uuid4()}")
+    monkeypatch.setenv("HUNT_EBAY_ACCOUNT_DAILY_LIMIT", "1")
+    monkeypatch.setenv("HUNT_EBAY_GLOBAL_DAILY_LIMIT", "2")
+    async with Redis(host="127.0.0.1", port=56380) as redis:
+        worker, api, other = (EbayQuota(redis, name) for name in ("owner", "owner", "other"))
+        try:
+            await worker.reserve()
+            with pytest.raises(QuotaError, match="ebay_account_quota_reached"):
+                await api.reserve()
+            await other.reserve()
+            with pytest.raises(QuotaError, match="ebay_global_quota_reached"):
+                await EbayQuota(redis, "third").reserve()
+            await api.record("offer_cache_hit", 2)
+            summary = await api.usage()
+            assert summary["deployment_requests"] == 2
+            assert summary["account_requests"] == 1
+            assert summary["recent_events"] == {"offer_cache_hit": 2}
+        finally:
+            await redis.delete(worker.global_key, worker.account_key, other.account_key, f"{api.prefix}:events")
+
+
+async def test_retention_expires_only_terminal_searches_and_old_offers(repository):
+    from hunt_business.offer_repository import OfferRepository
+    from hunt_business.retention import prune
+
+    cutoff = datetime(1901, 1, 1, tzinfo=UTC)
+    old = datetime(1900, 1, 1, tzinfo=UTC)
+    queued = await repository.create(request(), unique_key("retention-queued"))
+    finished = await repository.create(request(), unique_key("retention-finished"))
+    assert await repository.claim(finished.id, owner="retention-test", lease_seconds=60)
+    assert await repository.transition(finished.id, "running", "completed", owner="retention-test")
+    async with repository.database.session() as session, session.begin():
+        await session.execute(
+            text("UPDATE jobs SET updated_at=:old WHERE id IN (:queued, :finished)"),
+            {"old": old, "queued": queued.id, "finished": finished.id},
+        )
+    item_id = str(uuid4().int % 10**14 + 10**14)
+    offer = result(item_id).listing
+    product = f"epid:{uuid4().int % 10**19}"
+    offer.attributes["product_key"] = product
+    offers = OfferRepository(repository.database)
+    await offers.save(request(), [offer], old)
+
+    assert await prune(repository.database, search_before=cutoff, offers_before=cutoff) == (1, 1)
+    assert await repository.get(finished.id) is None
+    assert (await repository.get(queued.id)).state == "queued"
+    assert not await offers.get_grouped("EBAY_US", [product])
+    async with repository.database.session() as session, session.begin():
+        await session.execute(
+            text("UPDATE jobs SET updated_at=now() WHERE id=:queued"),
+            {"queued": queued.id},
+        )
+
+async def test_search_history_uses_earlier_results_for_the_same_account(repository):
+    settings = request()
+
+    async def save(job_id, item_id, product):
+        offer = result(item_id)
+        offer.listing.attributes["product_key"] = product
+        owner = unique_key("novelty-worker")
+        assert await repository.claim(job_id, owner=owner, lease_seconds=60)
+        await repository.save_result(job_id, offer, owner=owner)
+        assert await repository.transition(job_id, "running", "completed", owner=owner)
+
+    prior = await repository.create(settings, unique_key("novelty-prior"), account_id="alpha")
+    await save(prior.id, "123456781", "epid:1111")
+    other = await repository.create(settings, unique_key("novelty-other"), account_id="beta")
+    await save(other.id, "123456782", "epid:2222")
+    current = await repository.create(settings, unique_key("novelty-current"), account_id="alpha")
+    owner = unique_key("novelty-current-worker")
+    assert await repository.claim(current.id, owner=owner, lease_seconds=60)
+    for item_id, product in [
+        ("123456781", "epid:1111"),
+        ("123456783", "epid:1111"),
+        ("123456784", "epid:2222"),
+        ("123456785", "epid:3333"),
+    ]:
+        offer = result(item_id)
+        offer.listing.attributes["product_key"] = product
+        await repository.save_result(current.id, offer, owner=owner)
+    assert await repository.transition(current.id, "running", "completed", owner=owner)
+    later = await repository.create(settings, unique_key("novelty-later"), account_id="alpha")
+    await save(later.id, "123456786", "epid:3333")
+
+    restored = await repository.get_owned(current.id, "alpha")
+    assert restored.search_history.product_keys == ["epid:1111"]
+    assert restored.search_history.listing_ids == ["123456781"]

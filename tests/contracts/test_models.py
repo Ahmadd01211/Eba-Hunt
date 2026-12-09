@@ -64,6 +64,29 @@ def test_invalid_ranges_and_nonpositive_budgets_are_rejected(overrides):
         SearchRequest.model_validate(valid_search(**overrides))
 
 
+@pytest.mark.parametrize("operator", ["gt", "lte"])
+def test_search_accepts_a_day_based_delivery_comparison(operator):
+    search = SearchRequest.model_validate(valid_search(delivery_days=5, delivery_operator=operator))
+    assert search.delivery_days == 5
+    assert search.delivery_operator == operator
+
+
+def test_search_rejects_delivery_day_comparison_without_both_values():
+    with pytest.raises(ValidationError):
+        SearchRequest.model_validate(valid_search(delivery_days=5))
+
+
+def test_listing_rejects_an_inverted_estimated_delivery_estimate():
+    with pytest.raises(ValidationError):
+        Listing(
+            item_id="327446274870",
+            title="Sample",
+            url="https://www.ebay.com/itm/327446274870",
+            estimated_delivery_start="2026-12-10",
+            estimated_delivery_end="2026-12-01",
+        )
+
+
 def test_sales_window_outside_supported_90_day_schema_is_rejected():
     with pytest.raises(ValidationError):
         SalesWindow(days=91)
@@ -326,3 +349,13 @@ def test_listing_result_rejects_decisions_that_contradict_conditions(conditions,
             conditions=[ConditionResult.model_validate(condition) for condition in conditions],
             decision=decision,
         )
+
+
+def test_category_balancing_requires_a_boolean_and_defaults_off():
+    assert SearchRequest.model_validate(valid_search()).balance_categories is False
+    assert (
+        SearchRequest.model_validate(valid_search(balance_categories=True)).balance_categories
+        is True
+    )
+    with pytest.raises(ValidationError):
+        SearchRequest.model_validate(valid_search(balance_categories="true"))

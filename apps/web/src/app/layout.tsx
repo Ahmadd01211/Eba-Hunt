@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import "./globals.css";
+import "./workspace.css";
 
 export const metadata: Metadata = {
   title: "Hunt — Product research",
-  description: "Search products and review sales history with clear evidence coverage.",
+  description: "Discover eBay US products with clear price, seller, brand and delivery filters.",
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

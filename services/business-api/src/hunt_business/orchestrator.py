@@ -186,17 +186,23 @@ def _align_windows(window_end, request, collected: CollectionResult) -> list[Win
     return output
 
 
-async def _runtime_discover(request, budget):
+async def _runtime_discover(request, budget, *, redis=None):
     from hunt_business.discovery import discover
+    from hunt_business.quota import EbayQuota
 
     client_id = os.environ.get("EBAY_CLIENT_ID", "")
     client_secret = os.environ.get("EBAY_CLIENT_SECRET", "")
     if not client_id or not client_secret:
         raise DiscoveryUnavailable("ebay_credentials_unconfigured")
+    snapshot = await budget.repository.snapshot(budget.job_id)
+    if snapshot is None:
+        raise DiscoveryUnavailable("search_not_found")
     async with EbayClient(
         client_id=client_id,
         client_secret=client_secret,
         marketplace=request.marketplace,
         destination_zip=request.destination_zip,
+        quota=EbayQuota(redis, snapshot.account_id) if redis is not None else None,
     ) as client:
-        return await discover(request, budget, client)
+        previous = await budget.repository.previous_listing_ids(budget.job_id)
+        return await discover(request, budget, client, previous_listing_ids=previous)

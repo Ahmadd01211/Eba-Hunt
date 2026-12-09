@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ResultTable } from "./ResultTable";
 import type { components } from "@/lib/api-types.generated";
@@ -19,6 +19,9 @@ function makeResult(
       price: options.price === undefined ? "12.50" : options.price,
       shipping: "0.00",
       currency: "USD",
+    brand: null, seller_score: null, seller_username: null,
+    estimated_delivery_start: "2026-12-03",
+    estimated_delivery_end: "2026-12-07",
     },
     conditions: [
       { name: "sales_minimum", state: "pass", reason: "observed lower bound meets minimum" },
@@ -58,6 +61,27 @@ describe("ResultTable evidence labels", () => {
 
     expect(screen.getByText("Unavailable")).toBeInTheDocument();
     expect(screen.queryByText("0 units")).not.toBeInTheDocument();
+  });
+
+  it("shows_the_estimated_delivery_window_returned_by_browse", () => {
+    render(<ResultTable results={[makeResult(27)]} />);
+
+    expect(screen.getByText("Estimated delivery")).toBeInTheDocument();
+    expect(screen.getByText("2026-12-03 to 2026-12-07")).toBeInTheDocument();
+  });
+
+  it("explains_when_a_listing_has_no_estimated_delivery_window", () => {
+    const unavailable = makeResult(27);
+    unavailable.listing.estimated_delivery_start = null;
+    unavailable.listing.estimated_delivery_end = null;
+    unavailable.conditions = [
+      { name: "delivery_window", state: "unresolved", reason: "missing_estimated_delivery_end" },
+    ];
+    unavailable.decision = "unverified";
+
+    render(<ResultTable results={[unavailable]} />);
+
+    expect(screen.getByText("Estimated delivery end unavailable")).toBeInTheDocument();
   });
 
   it("separates_filter_and_total_verification", () => {
@@ -139,4 +163,90 @@ describe("ResultTable CSV export", () => {
 
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeInTheDocument();
   });
+});
+
+
+describe("Browse research workspace",()=>{
+  it("omits history columns for Browse-only results and exposes known seller metadata",()=>{
+    const result=makeResult(null);result.windows=[];result.conditions=[{name:"currency",state:"pass",reason:"currency_matches"}];
+    result.listing.brand="Example Brand";result.listing.seller_username="trusted-shop";result.listing.seller_score=150;
+    render(<ResultTable results={[result]}/>);
+    expect(screen.queryByText("Sales total coverage")).not.toBeInTheDocument();
+    expect(screen.queryByRole("option",{name:/Observed sales/})).not.toBeInTheDocument();
+    expect(screen.getByText("Brand: Example Brand")).toBeInTheDocument();
+    expect(screen.getByText(/Seller: trusted-shop/)).toHaveTextContent("Feedback 150");
+  });
+  it("filters displayed groups without changing source results",async()=>{
+    const match=makeResult(10,{itemId:"1",title:"Matching product"});
+    const review=makeResult(null,{itemId:"2",title:"Review product"});review.decision="unverified";review.conditions=[{name:"brand",state:"unresolved",reason:"missing_brand"}];
+    const user=userEvent.setup();render(<ResultTable results={[match,review]}/>);
+    await user.click(screen.getByRole("button",{name:/^Needs review/}));
+    expect(screen.getByRole("link",{name:"Review product"})).toBeInTheDocument();
+    expect(screen.queryByRole("link",{name:"Matching product"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:/All products/}));
+    expect(screen.getByRole("link",{name:"Matching product"})).toBeInTheDocument();
+  });
+});
+
+it("groups catalog offers and opens offers from a previous search", async () => {
+  const current = makeResult(null, { itemId: "111111111111", price: "12.50" });
+  const duplicate = makeResult(null, { itemId: "222222222222", price: "12.60" });
+  const previous = makeResult(null, { itemId: "333333333333", price: "12.70" });
+  for (const offer of [current, duplicate, previous]) {
+    offer.listing.attributes = { product_key: "epid:1234" };
+  }
+
+  render(<ResultTable results={[current, duplicate]} relatedOffers={[previous]} />);
+
+  expect(screen.getAllByRole("row")).toHaveLength(2);
+  await userEvent.click(screen.getByText("3 offers found"));
+  expect(screen.getByRole("link", { name: "Item 333333333333" })).toHaveAttribute(
+    "href", previous.listing.url,
+  );
+});
+
+it("loads saved offers for multiple products in one read-only request", async () => {
+  const first = makeResult(null, { itemId: "111111111111" });
+  const second = makeResult(null, { itemId: "222222222222" });
+  const saved = makeResult(null, { itemId: "333333333333" });
+  first.listing.attributes = saved.listing.attributes = { product_key: "epid:1234" };
+  second.listing.attributes = { product_key: "epid:5678" };
+  const fetchOffers = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ products: {
+      "epid:1234": { offers: [saved], has_more: false, cached: true },
+    } }),
+  });
+  vi.stubGlobal("fetch", fetchOffers);
+  try {
+    render(<ResultTable results={[first, second]} searchId="saved-search" />);
+    await screen.findByText("2 offers found");
+    expect(fetchOffers).toHaveBeenCalledExactlyOnceWith(
+      "/api/searches/saved-search/offers", expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(fetchOffers.mock.calls[0][1].method).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows only catalog-identified new matches in the New products view", async () => {
+  const known = makeResult(null, { itemId: "111111111111", title: "Previously seen camera" });
+  const candidate = makeResult(null, { itemId: "222222222222", title: "New catalog camera" });
+  const unknown = makeResult(null, { itemId: "333333333333", title: "Camera without catalog ID" });
+  known.listing.attributes = { product_key: "epid:1234" };
+  candidate.listing.attributes = { product_key: "epid:5678" };
+  render(<ResultTable
+    results={[known, candidate, unknown]}
+    searchHistory={{ product_keys: ["epid:1234"], listing_ids: [] }}
+  />);
+
+  expect(screen.getByText("2 of 3 listings have a catalog identifier")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /^New products/ }));
+  expect(screen.getByText("New catalog camera")).toBeInTheDocument();
+  expect(screen.queryByText("Previously seen camera")).not.toBeInTheDocument();
+  expect(screen.queryByText("Camera without catalog ID")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /^New offers/ }));
+  expect(screen.getByText("Previously seen camera")).toBeInTheDocument();
+  expect(screen.queryByText("New catalog camera")).not.toBeInTheDocument();
 });

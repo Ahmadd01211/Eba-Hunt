@@ -14,6 +14,9 @@ function result(overrides: Partial<ListingResult> = {}): ListingResult {
       price: "12.50",
       shipping: "0.00",
       currency: "USD",
+      brand: null, seller_score: null, seller_username: null,
+      estimated_delivery_start: "2026-12-03",
+      estimated_delivery_end: "2026-12-07",
       attributes: {},
       unresolved_fields: [],
     },
@@ -41,6 +44,7 @@ describe("resultsToCsv", () => {
     expect(csv).toContain('"observed_units","evidence_status","trustworthy"');
     expect(csv).toContain('"27","incomplete","true"');
     expect(csv).toContain('"page:1|page:2","pagination_unavailable"');
+    expect(csv).toContain('"USD","0.00","2026-12-03","2026-12-07"');
   });
 
   it("exports unknown history as unavailable with blank units instead of zero", () => {

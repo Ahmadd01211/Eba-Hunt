@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -42,6 +42,7 @@ class SalesWindow(ContractModel):
 
 class SearchRequest(ContractModel):
     marketplace: str = Field(min_length=1, max_length=32, pattern=r"^[A-Z0-9_]+$")
+    balance_categories: bool = Field(default=False, strict=True)
     category_id: str = Field(min_length=1, max_length=16, pattern=r"^[0-9]+$")
     destination_zip: str = Field(
         min_length=1,
@@ -51,12 +52,31 @@ class SearchRequest(ContractModel):
     candidate_depth: int = Field(strict=True, ge=1, le=2_147_483_647)
     max_api_calls: int = Field(strict=True, ge=1, le=2_147_483_647)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+    seller_score_operator: Literal["gte", "lte", "gt", "lt"] = "gte"
+    minimum_seller_score: int | None = Field(default=None, strict=True, ge=0)
+    item_condition: Literal["any", "new", "used"] = "any"
+    brand_filter: Literal["any", "branded", "unbranded"] = "any"
+    include_sellers: list[str] = Field(default_factory=list, max_length=250)
+    include_brands: list[str] = Field(default_factory=list, max_length=100)
+    exclude_brands: list[str] = Field(default_factory=list, max_length=100)
     exclude_sellers: list[str] = Field(default_factory=list, max_length=250)
     min_price: Money | None = Field(default=None, ge=0)
     max_price: Money | None = Field(default=None, ge=0)
+    delivery_days: int | None = Field(default=None, strict=True, ge=0, le=365)
+    delivery_operator: Literal["gt", "lte"] | None = None
     sales_windows: list[SalesWindow] = Field(min_length=1)
 
-    @field_validator("exclude_sellers")
+    @field_validator("include_brands", "exclude_brands")
+    @classmethod
+    def validate_brands(cls, brands: list[str]) -> list[str]:
+        cleaned = [brand.strip() for brand in brands]
+        if any(not brand or len(brand) > 200 for brand in cleaned):
+            raise ValueError("brand names must contain 1 to 200 characters")
+        if len({brand.casefold() for brand in cleaned}) != len(cleaned):
+            raise ValueError("brand names must be unique")
+        return cleaned
+
+    @field_validator("exclude_sellers", "include_sellers")
     @classmethod
     def validate_exclude_sellers(cls, sellers: list[str]) -> list[str]:
         if len(sellers) != len({seller.lower() for seller in sellers}):
@@ -78,6 +98,8 @@ class SearchRequest(ContractModel):
             and self.min_price > self.max_price
         ):
             raise ValueError("min_price cannot exceed max_price")
+        if (self.delivery_days is None) != (self.delivery_operator is None):
+            raise ValueError("delivery_days and delivery_operator must be provided together")
         window_days = [window.days for window in self.sales_windows]
         if len(window_days) != len(set(window_days)):
             raise ValueError("sales_windows must use distinct day ranges")
@@ -91,8 +113,23 @@ class Listing(ContractModel):
     price: Money | None = Field(default=None, ge=0)
     shipping: Money | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    estimated_delivery_start: date | None = None
+    estimated_delivery_end: date | None = None
+    seller_username: str | None = None
+    seller_score: int | None = Field(default=None, strict=True, ge=0)
+    brand: str | None = None
     attributes: dict[str, str | list[str]] = Field(default_factory=dict)
     unresolved_fields: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_estimated_delivery_window(self) -> Listing:
+        if (
+            self.estimated_delivery_start is not None
+            and self.estimated_delivery_end is not None
+            and self.estimated_delivery_start > self.estimated_delivery_end
+        ):
+            raise ValueError("estimated_delivery_start cannot be after estimated_delivery_end")
+        return self
 
 
 class Transaction(ContractModel):
@@ -169,11 +206,20 @@ class Progress(ContractModel):
     unverified: int = Field(default=0, strict=True, ge=0, le=2_147_483_647)
 
 
+class SearchHistory(ContractModel):
+    """Identities seen before this search in earlier runs with identical settings."""
+
+    product_keys: list[str] = Field(default_factory=list)
+    listing_ids: list[str] = Field(default_factory=list)
+
+
 class JobView(ContractModel):
     id: UUID
     state: Literal["queued", "running", "completed", "partial", "failed"]
     progress: Progress
     results: list[ListingResult] = Field(default_factory=list)
+    related_offers: list[ListingResult] = Field(default_factory=list)
+    search_history: SearchHistory | None = None
     budget_used: int = Field(default=0, strict=True, ge=0, le=2_147_483_647)
     truncated: bool = False
     reason_codes: list[str] = Field(default_factory=list)

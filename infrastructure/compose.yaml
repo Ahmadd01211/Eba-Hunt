@@ -29,9 +29,12 @@ services:
       retries: 20
 
   collector:
+    image: hunt-collector:local
     build:
       context: ..
       dockerfile: services/sold-history-collector/Dockerfile
+      labels:
+        io.hunt.project: hunt
     environment:
       HUNT_COLLECTOR_TOKEN: ${HUNT_COLLECTOR_TOKEN:-}
       HUNT_REDIS_URL: redis://redis:6379/1
@@ -57,9 +60,12 @@ services:
       retries: 12
 
   business-api:
+    image: hunt-business-api:local
     build:
       context: ..
       dockerfile: services/business-api/Dockerfile
+      labels:
+        io.hunt.project: hunt
     command:
       - sh
       - -c
@@ -67,6 +73,14 @@ services:
     environment:
       HUNT_DATABASE_URL: postgresql+asyncpg://hunt:local-dev-only@postgres:5432/hunt
       HUNT_REDIS_URL: redis://redis:6379/0
+      HUNT_EBAY_QUOTA_NAMESPACE: ${HUNT_EBAY_QUOTA_NAMESPACE:-hunt}
+      HUNT_EBAY_GLOBAL_DAILY_LIMIT: ${HUNT_EBAY_GLOBAL_DAILY_LIMIT:-4000}
+      HUNT_EBAY_ACCOUNT_DAILY_LIMIT: ${HUNT_EBAY_ACCOUNT_DAILY_LIMIT:-250}
+      HUNT_AUTH_MODE: ${HUNT_AUTH_MODE:-local}
+      HUNT_AUTH_GATEWAY_SECRET: ${HUNT_AUTH_GATEWAY_SECRET:-}
+      HUNT_SAVED_OFFER_MAX_AGE_HOURS: ${HUNT_SAVED_OFFER_MAX_AGE_HOURS:-24}
+      HUNT_SEARCH_RETENTION_DAYS: ${HUNT_SEARCH_RETENTION_DAYS:-0}
+      HUNT_OFFER_RETENTION_DAYS: ${HUNT_OFFER_RETENTION_DAYS:-0}
       HUNT_JOB_DEADLINE_SECONDS: ${HUNT_JOB_DEADLINE_SECONDS:-900}
       EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}
       EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
@@ -89,13 +103,14 @@ services:
       retries: 20
 
   worker:
-    build:
-      context: ..
-      dockerfile: services/business-api/Dockerfile
+    image: hunt-business-api:local
     command: ["arq", "hunt_business.worker.WorkerSettings"]
     environment:
       HUNT_DATABASE_URL: postgresql+asyncpg://hunt:local-dev-only@postgres:5432/hunt
       HUNT_REDIS_URL: redis://redis:6379/0
+      HUNT_EBAY_QUOTA_NAMESPACE: ${HUNT_EBAY_QUOTA_NAMESPACE:-hunt}
+      HUNT_EBAY_GLOBAL_DAILY_LIMIT: ${HUNT_EBAY_GLOBAL_DAILY_LIMIT:-4000}
+      HUNT_EBAY_ACCOUNT_DAILY_LIMIT: ${HUNT_EBAY_ACCOUNT_DAILY_LIMIT:-250}
       HUNT_JOB_LEASE_SECONDS: ${HUNT_JOB_LEASE_SECONDS:-180}
       HUNT_COLLECTOR_MAX_REQUESTS: ${HUNT_COLLECTOR_MAX_REQUESTS:-3}
       HUNT_WORKER_HEALTH_PORT: 8010
@@ -117,11 +132,16 @@ services:
       retries: 20
 
   web:
+    image: hunt-web:local
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
+      labels:
+        io.hunt.project: hunt
     environment:
       HUNT_BUSINESS_API_URL: http://business-api:8000
+      HUNT_AUTH_MODE: ${HUNT_AUTH_MODE:-local}
+      HUNT_SECURE_COOKIES: ${HUNT_SECURE_COOKIES:-false}
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
       HOSTNAME: 0.0.0.0
@@ -138,9 +158,7 @@ services:
 
   web-demo:
     profiles: ["demo"]
-    build:
-      context: ..
-      dockerfile: apps/web/Dockerfile
+    image: hunt-web:local
     environment:
       HUNT_DEMO_MODE: "true"
       NODE_ENV: production

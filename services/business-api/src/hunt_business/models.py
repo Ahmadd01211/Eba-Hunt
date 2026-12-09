@@ -35,9 +35,12 @@ class JobRow(Base):
             name="ck_jobs_progress_nonnegative",
         ),
         UniqueConstraint("idempotency_key", name="uq_jobs_idempotency_key"),
+        Index("ix_jobs_account_request", "account_id", "request_hash"),
+        Index("ix_jobs_retention", "state", "updated_at"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(String(64))
     idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     request_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
@@ -130,3 +133,18 @@ class SourceTransactionRow(Base):
     conflicting_observations: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
+
+
+class MarketplaceOfferRow(Base):
+    __tablename__ = "marketplace_offers"
+    __table_args__ = (
+        Index("ix_marketplace_offers_product", "marketplace", "product_key", "observed_at"),
+        Index("ix_marketplace_offers_retention", "observed_at"),
+    )
+
+    marketplace: Mapped[str] = mapped_column(String(32), primary_key=True)
+    item_id: Mapped[str] = mapped_column(String(15), primary_key=True)
+    product_key: Mapped[str | None] = mapped_column(String(32))
+    destination_zip: Mapped[str] = mapped_column(String(20), nullable=False)
+    listing_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

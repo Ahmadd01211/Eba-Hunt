@@ -3,7 +3,7 @@
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from hunt_contracts.models import (
@@ -11,6 +11,7 @@ from hunt_contracts.models import (
     Listing,
     ListingResult,
     Progress,
+    SearchHistory,
     SearchRequest,
     Transaction,
 )
@@ -26,6 +27,8 @@ from hunt_business.models import (
     SourceTransactionRow,
 )
 
+from hunt_business.offer_repository import save_offers
+from hunt_business.retention import offer_fresh_since
 
 class IdempotencyConflict(ValueError):
     """An idempotency key was reused for a different request payload."""
@@ -41,18 +44,40 @@ class JobSnapshot:
     window_end: datetime
     deadline_at: datetime
     discovery_complete: bool
+    account_id: str | None = None
 
 
 class JobRepository:
     def __init__(self, database) -> None:
         self.database = database
 
+    async def previous_listing_ids(self, job_id: UUID) -> set[str]:
+        async with self.database.session() as session:
+            current = await session.get(JobRow, job_id)
+            if current is None:
+                return set()
+            ids = await session.scalars(
+                select(JobResultRow.item_id)
+                .join(JobRow, JobRow.id == JobResultRow.job_id)
+                .where(
+                    JobRow.id != job_id,
+                    JobRow.request_hash == current.request_hash,
+                    JobRow.account_id.is_not_distinct_from(current.account_id),
+                    JobRow.state.in_(("completed", "partial")),
+                )
+                .distinct()
+            )
+            return set(ids)
+
     async def create(
-        self, request: SearchRequest, idempotency_key: str, *, deadline_seconds: int = 900
+        self, request: SearchRequest, idempotency_key: str, *,
+        deadline_seconds: int = 900, account_id: str | None = None,
     ) -> JobView:
         key = idempotency_key.strip()
         if not key or len(key) > 200:
             raise ValueError("idempotency_key must contain 1 to 200 characters")
+        if account_id is not None:
+            key = "account:" + hashlib.sha256(f"{account_id}:{key}".encode()).hexdigest()
         if type(deadline_seconds) is not int or not 1 <= deadline_seconds <= 86_400:
             raise ValueError("deadline_seconds must be between 1 and 86400")
         request_data = request.model_dump(mode="json")
@@ -64,6 +89,7 @@ class JobRepository:
                 .values(
                     id=uuid4(),
                     idempotency_key=key,
+                    account_id=account_id,
                     request_hash=request_hash,
                     request_json=request_data,
                     window_end=func.now(),
@@ -76,7 +102,7 @@ class JobRepository:
             )
             if row is None:
                 raise RuntimeError("job insert did not produce a durable row")
-            if row.request_hash != request_hash:
+            if row.request_hash != request_hash or row.account_id != account_id:
                 raise IdempotencyConflict("idempotency key already belongs to a different request")
             await session.execute(
                 insert(OutboxRow)
@@ -95,6 +121,7 @@ class JobRepository:
                 window_end=row.window_end,
                 deadline_at=row.deadline_at,
                 discovery_complete=row.discovery_complete,
+                account_id=row.account_id,
             )
 
     async def pending_outbox_count(self) -> int:
@@ -172,6 +199,7 @@ class JobRepository:
                 return False
             if row.discovery_complete:
                 return True
+            await save_offers(session, SearchRequest.model_validate(row.request_json), listings, datetime.now(UTC))
             for index, listing in enumerate(listings):
                 await session.execute(
                     insert(JobCandidateRow)
@@ -229,6 +257,14 @@ class JobRepository:
             await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             row = await session.get(JobRow, job_id)
             if row is None:
+                return None
+            return await self._to_view(session, row)
+
+    async def get_owned(self, job_id: UUID, account_id: str | None) -> JobView | None:
+        async with self.database.session() as session, session.begin():
+            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+            row = await session.get(JobRow, job_id)
+            if row is None or row.account_id != account_id:
                 return None
             return await self._to_view(session, row)
 
@@ -439,6 +475,33 @@ class JobRepository:
         by_id = {item.item_id: item for item in result_rows}
         ordered_results = [by_id.pop(item_id) for item_id in order if item_id in by_id]
         ordered_results.extend(by_id[item_id] for item_id in sorted(by_id))
+        results = [ListingResult.model_validate(item.result_json) for item in ordered_results]
+        product_keys = {
+            key for result in results
+            if isinstance(key := result.listing.attributes.get("product_key"), str)
+        }
+        search_history = None
+        if results and row.state in ("completed", "partial"):
+            search_history = await self._search_history(session, row, results, product_keys)
+        related_offers = []
+        if product_keys:
+            saved = await session.scalars(
+                select(JobResultRow)
+                .join(JobRow, JobRow.id == JobResultRow.job_id)
+                .where(
+                    JobRow.request_hash == row.request_hash,
+                    JobRow.account_id.is_not_distinct_from(row.account_id),
+                    JobResultRow.updated_at >= offer_fresh_since(),
+                    JobRow.id != row.id,
+                    JobResultRow.result_json["listing"]["attributes"]["product_key"].astext.in_(product_keys),
+                )
+                .order_by(JobResultRow.updated_at.desc(), JobResultRow.job_id)
+            )
+            seen = {result.listing.item_id for result in results}
+            for item in saved:
+                if item.item_id not in seen:
+                    related_offers.append(ListingResult.model_validate(item.result_json))
+                    seen.add(item.item_id)
         return JobView(
             id=row.id,
             state=row.state,
@@ -449,11 +512,38 @@ class JobRepository:
                 rejected=row.rejected,
                 unverified=row.unverified,
             ),
-            results=[ListingResult.model_validate(item.result_json) for item in ordered_results],
+            results=results,
+            related_offers=related_offers,
+            search_history=search_history,
             budget_used=row.budget_used,
             truncated=row.truncated,
             reason_codes=row.reason_codes,
         )
+
+    async def _search_history(
+        self, session: AsyncSession, row: JobRow, results: list[ListingResult], product_keys: set[str],
+    ) -> SearchHistory:
+        item_ids = {result.listing.item_id for result in results}
+        key = JobResultRow.result_json["listing"]["attributes"]["product_key"].astext
+        matches = await session.execute(
+            select(JobResultRow.item_id, key).distinct()
+            .join(JobRow, JobRow.id == JobResultRow.job_id)
+            .where(
+                JobRow.account_id.is_not_distinct_from(row.account_id),
+                JobRow.request_hash == row.request_hash,
+                JobRow.id != row.id,
+                JobRow.created_at < row.created_at,
+                JobResultRow.updated_at <= row.created_at,
+                or_(JobResultRow.item_id.in_(item_ids), key.in_(product_keys)),
+            )
+        )
+        prior_listings, prior_products = set(), set()
+        for item_id, product in matches:
+            if item_id in item_ids:
+                prior_listings.add(item_id)
+            if product in product_keys:
+                prior_products.add(product)
+        return SearchHistory(product_keys=sorted(prior_products), listing_ids=sorted(prior_listings))
 
     async def _lock_active_job(
         self, session: AsyncSession, job_id: UUID, owner: str

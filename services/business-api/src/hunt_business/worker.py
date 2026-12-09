@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from functools import partial
 from typing import ClassVar
 from uuid import UUID
 
@@ -28,7 +29,7 @@ async def startup(ctx: dict) -> None:
     ctx["hunt_database"] = database
     ctx["hunt_dependencies"] = SearchDependencies(
         repository=repository,
-        discover=_runtime_discover,
+        discover=partial(_runtime_discover, redis=ctx["redis"]),
         collect=collect_history,
         lease_seconds=int(os.environ.get("HUNT_JOB_LEASE_SECONDS", "180")),
         collector_max_requests=int(os.environ.get("HUNT_COLLECTOR_MAX_REQUESTS", "3")),

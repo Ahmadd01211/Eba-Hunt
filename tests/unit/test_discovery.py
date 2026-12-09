@@ -573,3 +573,153 @@ async def test_shipping_summary_is_mapped_separately(options, expected, unresolv
     assert ("shipping" in listing.unresolved_fields) is unresolved
     conditions = prefilter(listing, request(minimum="10", maximum="20"))
     assert all(condition.state == "pass" for condition in conditions)
+
+
+async def test_estimated_delivery_dates_are_mapped_from_shipping_options():
+    upstream = BrowseFixture(
+        single_leaf=True,
+        summary_overrides={
+            "111111111111": {
+                "shipping_options": [
+                    {
+                        "shippingCost": {"value": "3.50", "currency": "USD"},
+                        "minEstimatedDeliveryDate": "2026-12-03T08:00:00.000Z",
+                        "maxEstimatedDeliveryDate": "2026-12-07T08:00:00.000Z",
+                    }
+                ]
+            }
+        },
+    )
+    async with client(upstream) as ebay:
+        result = await discover(request(), Budget(30), ebay)
+
+    assert result.listings[0].estimated_delivery_start.isoformat() == "2026-12-03"
+    assert result.listings[0].estimated_delivery_end.isoformat() == "2026-12-07"
+
+
+async def test_invalid_estimated_delivery_dates_are_marked_unresolved():
+    upstream = BrowseFixture(
+        single_leaf=True,
+        summary_overrides={
+            "111111111111": {
+                "shipping_options": [
+                    {
+                        "shippingCost": {"value": "3.50", "currency": "USD"},
+                        "minEstimatedDeliveryDate": "not-a-date",
+                        "maxEstimatedDeliveryDate": "2026-12-07T08:00:00.000Z",
+                    }
+                ]
+            }
+        },
+    )
+    async with client(upstream) as ebay:
+        result = await discover(request(), Budget(30), ebay)
+
+    assert result.listings[0].estimated_delivery_start is None
+    assert "estimated_delivery_window" in result.listings[0].unresolved_fields
+
+
+async def test_missing_estimate_start_keeps_a_valid_estimate_end():
+    upstream = BrowseFixture(
+        single_leaf=True,
+        summary_overrides={
+            "111111111111": {
+                "shipping_options": [
+                    {
+                        "shippingCost": {"value": "3.50", "currency": "USD"},
+                        "maxEstimatedDeliveryDate": "2026-12-07T08:00:00.000Z",
+                    }
+                ]
+            }
+        },
+    )
+    async with client(upstream) as ebay:
+        result = await discover(request(), Budget(30), ebay)
+
+    assert result.listings[0].estimated_delivery_start is None
+    assert result.listings[0].estimated_delivery_end.isoformat() == "2026-12-07"
+
+
+@pytest.mark.asyncio
+async def test_brand_filter_enriches_missing_aspects_within_budget():
+    fixture = BrowseFixture(single_leaf=True)
+
+    def upstream(req):
+        if "/buy/browse/v1/item/" in req.url.path:
+            fixture.requests.append(req)
+            return httpx.Response(
+                200,
+                json={
+                    "itemId": "v1|111111111111|0",
+                    "localizedAspects": [{"name": "Brand", "value": "Nike"}],
+                },
+            )
+        return fixture(req)
+
+    search = request(depth=1).model_copy(update={"include_brands": ["Nike"]})
+    async with client(upstream) as ebay:
+        result = await discover(search, Budget(30), ebay)
+    assert result.listings[0].brand == "Nike"
+    assert result.requests_used == 5
+    assert any(
+        item.name == "brand_list" and item.state == "pass"
+        for item in prefilter(result.listings[0], search)
+    )
+
+
+@pytest.mark.asyncio
+async def test_balanced_discovery_visits_other_leaf_before_second_page():
+    fixture = BrowseFixture(continuation=True)
+    search = request(depth=3).model_copy(update={"balance_categories": True})
+    async with client(fixture) as ebay:
+        result = await discover(search, Budget(30), ebay)
+    searches = [req for req in fixture.requests if req.url.path.endswith("/search")]
+    assert [req.url.params["category_ids"] for req in searches[:2]] == ["101", "103"]
+    assert all(req.url.params["limit"] == "1" for req in searches)
+    assert len(result.listings) == 2  # fixture returns a duplicate in the other category
+    assert result.requests_used <= search.max_api_calls
+
+
+@pytest.mark.asyncio
+async def test_balanced_discovery_stops_at_global_call_budget():
+    fixture = BrowseFixture(continuation=True)
+    search = request(depth=10, max_calls=4).model_copy(update={"balance_categories": True})
+    async with client(fixture) as ebay:
+        result = await discover(search, Budget(30), ebay)
+    assert result.requests_used == 4
+    assert "api_budget_exhausted" in result.reason_codes
+
+
+@pytest.mark.asyncio
+async def test_balancing_rotates_pages_until_unique_candidate_limit():
+    fixture = BrowseFixture()
+
+    def upstream(req):
+        if req.url.path.endswith("/search"):
+            fixture.requests.append(req)
+            category = req.url.params["category_ids"]
+            offset = int(req.url.params["offset"])
+            item_id = str(100_000_000_000 + int(category) * 10 + offset)
+            return httpx.Response(
+                200,
+                json={
+                    "itemSummaries": [summary(item_id)],
+                    "limit": 1,
+                    "offset": offset,
+                    "next": _next_link(category, 1, offset + 1, req.url.params["filter"]),
+                },
+            )
+        return fixture(req)
+
+    search = request(depth=4).model_copy(update={"balance_categories": True})
+    async with client(upstream) as ebay:
+        result = await discover(search, Budget(30), ebay)
+    searches = [req for req in fixture.requests if req.url.path.endswith("/search")]
+    assert [(req.url.params["category_ids"], req.url.params["offset"]) for req in searches] == [
+        ("101", "0"),
+        ("103", "0"),
+        ("101", "1"),
+        ("103", "1"),
+    ]
+    assert len(result.listings) == 4
+    assert "candidate_depth_reached" in result.reason_codes

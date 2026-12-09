@@ -16,6 +16,8 @@ const values: SearchPresetValues = {
   days: "30",
   minSales: "3",
   maxSales: "",
+  deliveryDays: "5",
+  deliveryOperator: "gt",
 };
 
 describe("search preset storage", () => {
@@ -30,6 +32,37 @@ describe("search preset storage", () => {
     localStorage.setItem("hunt.search-presets.v1", "not-json");
     expect(readSearchPresets()).toEqual([]);
     localStorage.setItem("hunt.search-presets.v1", JSON.stringify([{ name: "Bad", values: { secret: "value" } }]));
+    expect(readSearchPresets()).toEqual([]);
+  });
+
+  it("loads older presets with empty delivery-day settings", () => {
+    const { deliveryDays: _days, deliveryOperator: _operator, ...legacyValues } = values;
+    localStorage.setItem("hunt.search-presets.v1", JSON.stringify([{ name: "Old", values: legacyValues }]));
+
+    expect(readSearchPresets()).toEqual([
+      { name: "Old", values: { ...legacyValues, deliveryDays: "", deliveryOperator: "lte" } },
+    ]);
+  });
+
+  it("migrates saved calendar dates to no delivery filter", () => {
+    localStorage.setItem(
+      "hunt.search-presets.v1",
+      JSON.stringify([{ name: "Old dates", values: {
+        marketplace: values.marketplace, categoryId: values.categoryId, zip: values.zip,
+        currency: values.currency, depth: values.depth, calls: values.calls,
+        sellerExclusions: values.sellerExclusions, minPrice: values.minPrice,
+        maxPrice: values.maxPrice, days: values.days, minSales: values.minSales,
+        maxSales: values.maxSales, deliveryWindowStart: "2026-02-28", deliveryWindowEnd: "",
+      } }]),
+    );
+
+    expect(readSearchPresets()[0]?.values).toMatchObject({ deliveryDays: "", deliveryOperator: "lte" });
+  });
+
+  it("rejects a saved delivery threshold above one year", () => {
+    localStorage.setItem("hunt.search-presets.v1", JSON.stringify([
+      { name: "Too many days", values: { ...values, deliveryDays: "366" } },
+    ]));
     expect(readSearchPresets()).toEqual([]);
   });
 

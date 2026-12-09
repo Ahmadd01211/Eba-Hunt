@@ -137,12 +137,30 @@
             "title": "Reason Codes",
             "type": "array"
           },
+          "related_offers": {
+            "items": {
+              "$ref": "#/components/schemas/ListingResult"
+            },
+            "title": "Related Offers",
+            "type": "array"
+          },
           "results": {
             "items": {
               "$ref": "#/components/schemas/ListingResult"
             },
             "title": "Results",
             "type": "array"
+          },
+          "search_history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchHistory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "state": {
             "enum": [
@@ -189,6 +207,18 @@
             "title": "Attributes",
             "type": "object"
           },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Brand"
+          },
           "currency": {
             "anyOf": [
               {
@@ -201,6 +231,32 @@
             ],
             "default": null,
             "title": "Currency"
+          },
+          "estimated_delivery_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Estimated Delivery End"
+          },
+          "estimated_delivery_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Estimated Delivery Start"
           },
           "item_id": {
             "maxLength": 15,
@@ -224,6 +280,31 @@
             ],
             "default": null,
             "title": "Price"
+          },
+          "seller_score": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seller Score"
+          },
+          "seller_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seller Username"
           },
           "shipping": {
             "anyOf": [
@@ -392,9 +473,46 @@
         "title": "SalesWindow",
         "type": "object"
       },
+      "SearchHistory": {
+        "additionalProperties": false,
+        "description": "Identities seen before this search in earlier runs with identical settings.",
+        "properties": {
+          "listing_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Listing Ids",
+            "type": "array"
+          },
+          "product_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Product Keys",
+            "type": "array"
+          }
+        },
+        "title": "SearchHistory",
+        "type": "object"
+      },
       "SearchRequest": {
         "additionalProperties": false,
         "properties": {
+          "balance_categories": {
+            "default": false,
+            "title": "Balance Categories",
+            "type": "boolean"
+          },
+          "brand_filter": {
+            "default": "any",
+            "enum": [
+              "any",
+              "branded",
+              "unbranded"
+            ],
+            "title": "Brand Filter",
+            "type": "string"
+          },
           "candidate_depth": {
             "maximum": 2147483647,
             "minimum": 1,
@@ -413,12 +531,50 @@
             "title": "Currency",
             "type": "string"
           },
+          "delivery_days": {
+            "anyOf": [
+              {
+                "maximum": 365,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Delivery Days"
+          },
+          "delivery_operator": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gt",
+                  "lte"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Delivery Operator"
+          },
           "destination_zip": {
             "maxLength": 20,
             "minLength": 1,
             "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9 -]{0,18}[A-Za-z0-9])?$",
             "title": "Destination Zip",
             "type": "string"
+          },
+          "exclude_brands": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Exclude Brands",
+            "type": "array"
           },
           "exclude_sellers": {
             "items": {
@@ -427,6 +583,32 @@
             "maxItems": 250,
             "title": "Exclude Sellers",
             "type": "array"
+          },
+          "include_brands": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Include Brands",
+            "type": "array"
+          },
+          "include_sellers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 250,
+            "title": "Include Sellers",
+            "type": "array"
+          },
+          "item_condition": {
+            "default": "any",
+            "enum": [
+              "any",
+              "new",
+              "used"
+            ],
+            "title": "Item Condition",
+            "type": "string"
           },
           "marketplace": {
             "maxLength": 32,
@@ -473,6 +655,19 @@
             "default": null,
             "title": "Min Price"
           },
+          "minimum_seller_score": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Minimum Seller Score"
+          },
           "sales_windows": {
             "items": {
               "$ref": "#/components/schemas/SalesWindow"
@@ -480,6 +675,17 @@
             "minItems": 1,
             "title": "Sales Windows",
             "type": "array"
+          },
+          "seller_score_operator": {
+            "default": "gte",
+            "enum": [
+              "gte",
+              "lte",
+              "gt",
+              "lt"
+            ],
+            "title": "Seller Score Operator",
+            "type": "string"
           }
         },
         "required": [

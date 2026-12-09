@@ -7,10 +7,12 @@ import re
 import time
 from collections.abc import Callable
 from decimal import Decimal
-from typing import Any, Self
+from typing import Any, Literal, Self
 from urllib.parse import quote
 
 import httpx
+
+from hunt_business.quota import EbayQuota, QuotaError
 
 BROWSE_MARKETPLACE_COUNTRIES = {"EBAY_US": "US", "EBAY_GB": "GB", "EBAY_CA": "CA", "EBAY_AU": "AU"}
 
@@ -49,6 +51,7 @@ def browse_search_filter(
     max_price: Decimal | None = None,
     currency: str | None = None,
     exclude_sellers: list[str] | None = None,
+    item_condition: Literal["any", "new", "used"] = "any",
 ) -> str:
     filters = [browse_delivery_filter(marketplace, destination_zip)]
     if min_price is not None or max_price is not None:
@@ -63,6 +66,10 @@ def browse_search_filter(
         else:
             price_range = f"[..{upper}]"
         filters.extend((f"price:{price_range}", f"priceCurrency:{currency}"))
+    if item_condition == "new":
+        filters.append("conditionIds:{1000}")
+    elif item_condition == "used":
+        filters.append("conditions:{USED}")
     if exclude_sellers:
         if len(exclude_sellers) > 250 or len({seller.lower() for seller in exclude_sellers}) != len(
             exclude_sellers
@@ -111,6 +118,7 @@ class EbayClient:
         marketplace: str,
         destination_zip: str,
         transport: httpx.AsyncBaseTransport | None = None,
+        quota: EbayQuota | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ):
         if not client_id or not client_secret:
@@ -120,6 +128,7 @@ class EbayClient:
         self.marketplace = marketplace
         self.destination_zip = destination_zip
         self._transport = transport
+        self._quota = quota
         self._monotonic = monotonic
         self._token: str | None = None
         self._token_expires_at = 0.0
@@ -184,6 +193,7 @@ class EbayClient:
         max_price: Decimal | None = None,
         currency: str | None = None,
         exclude_sellers: list[str] | None = None,
+        item_condition: Literal["any", "new", "used"] = "any",
     ):
         search_filter = browse_search_filter(
             self.marketplace,
@@ -192,6 +202,7 @@ class EbayClient:
             max_price=max_price,
             currency=currency,
             exclude_sellers=exclude_sellers,
+            item_condition=item_condition,
         )
         return await self._api_json(
             budget,
@@ -203,6 +214,25 @@ class EbayClient:
                 "offset": offset,
                 "filter": search_filter,
             },
+        )
+
+    async def search_product_offers(self, budget, product: str, offset: int = 0):
+        kind, identifier = product.split(":", 1)
+        return await self._api_json(
+            budget,
+            "GET",
+            "/buy/browse/v1/item_summary/search",
+            params={
+                kind: identifier,
+                "limit": 50,
+                "offset": offset,
+                "filter": browse_delivery_filter(self.marketplace, self.destination_zip),
+            },
+        )
+
+    async def item_details(self, budget, item_id: str):
+        return await self._api_json(
+            budget, "GET", f"/buy/browse/v1/item/{quote(item_id, safe='')}", params={}
         )
 
     async def _api_json(
@@ -230,11 +260,14 @@ class EbayClient:
                 )
         if not await budget.reserve():
             raise ApiBudgetExhausted("api_budget_exhausted")
+        await self._reserve_shared_quota()
         try:
             response = await self._http.request(method, path, params=params, headers=headers)
         except httpx.HTTPError:
             raise EbayApiError("upstream_network_error") from None
         if response.status_code == 429:
+            if self._quota is not None:
+                await self._quota.record("upstream_rate_limit")
             raise EbayApiError("upstream_rate_limited")
         if response.status_code in (401, 403):
             raise EbayApiError("upstream_access_denied")
@@ -248,6 +281,15 @@ class EbayClient:
             raise EbayApiError("upstream_invalid_response")
         return body
 
+    async def _reserve_shared_quota(self) -> None:
+        if self._quota is None:
+            return
+        try:
+            await self._quota.reserve()
+        except QuotaError as error:
+            await self._quota.record(str(error))
+            raise EbayApiError(str(error)) from None
+
     async def _application_token(self, budget) -> str:
         async with self._token_lock:
             if self._token and self._monotonic() < self._token_expires_at - 60:
@@ -256,6 +298,7 @@ class EbayClient:
                 raise RuntimeError("EbayClient must be used as an async context manager")
             if not await budget.reserve():
                 raise ApiBudgetExhausted("api_budget_exhausted")
+            await self._reserve_shared_quota()
             try:
                 response = await self._http.post(
                     "/identity/v1/oauth2/token",

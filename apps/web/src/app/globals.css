@@ -9,3 +9,26 @@
 .search-presets{margin-top:20px;padding:14px 15px;border:1px solid #e7eee8;border-radius:11px;background:#fbfcfa}.preset-controls{display:grid;grid-template-columns:minmax(140px,1fr) auto minmax(140px,1fr) auto auto;align-items:end;gap:9px}.preset-controls label{display:flex;flex-direction:column;gap:6px;color:#52645a;font-size:10px;font-weight:600}.preset-controls input,.preset-controls select{height:36px;min-width:0;border:1px solid #dfe7e1;border-radius:8px;padding:0 9px;background:#fff;color:#203229;font:500 11px 'DM Sans',sans-serif}.preset-controls button{height:36px;border:1px solid #dfe7e1;border-radius:8px;padding:0 11px;background:#fff;color:#2d694d;font:700 10px 'DM Sans',sans-serif;cursor:pointer}.preset-controls button:hover:not(:disabled){background:#f1f7f2}.preset-controls button:disabled{opacity:.5;cursor:not-allowed}.preset-controls .preset-remove{color:#86594e}.search-presets>p{margin:8px 0 0;color:#87938b;font-size:10px}.preset-message{display:block;margin-top:6px;color:#28734f;font-size:10px}
 @media(max-width:850px){.preset-controls{grid-template-columns:1fr 1fr}.preset-controls button{width:100%}}
 @media(max-width:600px){.preset-controls{grid-template-columns:1fr 1fr;gap:8px}.preset-controls label{grid-column:span 2}.preset-controls button{padding:0 6px;font-size:9px}}
+
+/* Search form: product filters first, optional tools disclosed on demand. */
+.search-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 24px}
+.search-form .category-field{grid-column:1/-1;display:grid;gap:8px}
+.category-field>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px}
+.category-field p{grid-column:1/-1;margin:0}
+.search-form .field-note{color:#69776f;font-size:11px;line-height:1.5}
+.search-form .form-grid label{font-size:12px}
+.comparison-field{border:0;padding:0;margin:0;min-width:0}
+.comparison-field legend{font-size:12px;font-weight:600;color:#52645a;margin-bottom:7px;padding:0}
+.filter-pair{display:grid;grid-template-columns:minmax(110px,.9fr) minmax(70px,1fr);gap:8px}
+.comparison-field .field-note{display:block;margin-top:7px}
+.advanced-options,.search-form details.search-presets{margin-top:24px;border:1px solid #e1e8e3;border-radius:12px;padding:0;background:#fafcfb}
+.search-form details summary{cursor:pointer;padding:16px 18px;font-size:13px;font-weight:600;color:#314c3d;min-height:48px}
+.search-form details summary span{font-size:11px;font-weight:400;color:#738078;margin-left:8px}
+.advanced-options>.form-grid{padding:0 18px 18px;margin-top:4px}
+.search-form details.search-presets .preset-controls{padding:4px 18px 12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.search-form details.search-presets>p,.search-form details.search-presets>.preset-message{margin:0;padding:0 18px 16px;color:#69776f;font-size:11px}
+.search-form .form-grid .toggle-row{grid-column:1/-1;display:flex;flex-direction:row;align-items:flex-start;gap:10px;padding:12px;background:#fff;border:1px solid #e4eae6;border-radius:9px;cursor:pointer}
+.search-form .form-grid input[type=checkbox]{width:18px;height:18px;flex:0 0 18px;padding:0;margin:1px 0;accent-color:var(--green)}
+.toggle-row small{display:block;color:#69776f;font-size:11px;font-weight:400;line-height:1.5;margin-top:4px}
+.search-form .form-grid input,.search-form .form-grid select{height:44px;font-size:13px}
+@media(max-width:600px){.search-form .form-grid,.category-field>div{grid-template-columns:1fr}.search-form details summary span{display:block;margin:5px 0 0}.search-form details.search-presets .preset-controls{grid-template-columns:1fr}.search-form .category-field{grid-column:auto}}

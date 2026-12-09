@@ -67,8 +67,12 @@ export interface components {
             progress: components["schemas"]["Progress"];
             /** Reason Codes */
             reason_codes?: string[];
+            /** Related Offers */
+            related_offers?: components["schemas"]["ListingResult"][];
             /** Results */
             results?: components["schemas"]["ListingResult"][];
+            /** @default null */
+            search_history: components["schemas"]["SearchHistory"] | null;
             /**
              * State
              * @enum {string}
@@ -87,10 +91,25 @@ export interface components {
                 [key: string]: string | string[];
             };
             /**
+             * Brand
+             * @default null
+             */
+            brand: string | null;
+            /**
              * Currency
              * @default null
              */
             currency: string | null;
+            /**
+             * Estimated Delivery End
+             * @default null
+             */
+            estimated_delivery_end: string | null;
+            /**
+             * Estimated Delivery Start
+             * @default null
+             */
+            estimated_delivery_start: string | null;
             /** Item Id */
             item_id: string;
             /**
@@ -98,6 +117,16 @@ export interface components {
              * @default null
              */
             price: number | string | null;
+            /**
+             * Seller Score
+             * @default null
+             */
+            seller_score: number | null;
+            /**
+             * Seller Username
+             * @default null
+             */
+            seller_username: string | null;
             /**
              * Shipping
              * @default null
@@ -169,18 +198,61 @@ export interface components {
              */
             minimum: number | null;
         };
+        /**
+         * SearchHistory
+         * @description Identities seen before this search in earlier runs with identical settings.
+         */
+        SearchHistory: {
+            /** Listing Ids */
+            listing_ids?: string[];
+            /** Product Keys */
+            product_keys?: string[];
+        };
         /** SearchRequest */
         SearchRequest: {
+            /**
+             * Balance Categories
+             * @default false
+             */
+            balance_categories: boolean;
+            /**
+             * Brand Filter
+             * @default any
+             * @enum {string}
+             */
+            brand_filter: "any" | "branded" | "unbranded";
             /** Candidate Depth */
             candidate_depth: number;
             /** Category Id */
             category_id: string;
             /** Currency */
             currency: string;
+            /**
+             * Delivery Days
+             * @default null
+             */
+            delivery_days: number | null;
+            /**
+             * Delivery Operator
+             * @default null
+             */
+            delivery_operator: ("gt" | "lte") | null;
             /** Destination Zip */
             destination_zip: string;
+            /** Exclude Brands */
+            exclude_brands?: string[];
             /** Exclude Sellers */
             exclude_sellers?: string[];
+            /** Include Brands */
+            include_brands?: string[];
+            /** Include Sellers */
+            include_sellers?: string[];
+            /**
+             * Item Condition
+             * @default any
+             * @enum {string}
+             */
+            item_condition: "any" | "new" | "used";
             /** Marketplace */
             marketplace: string;
             /** Max Api Calls */
@@ -195,8 +267,19 @@ export interface components {
              * @default null
              */
             min_price: number | string | null;
+            /**
+             * Minimum Seller Score
+             * @default null
+             */
+            minimum_seller_score: number | null;
             /** Sales Windows */
             sales_windows: components["schemas"]["SalesWindow"][];
+            /**
+             * Seller Score Operator
+             * @default gte
+             * @enum {string}
+             */
+            seller_score_operator: "gte" | "lte" | "gt" | "lt";
         };
         /** Transaction */
         Transaction: {

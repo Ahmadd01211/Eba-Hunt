@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -11,6 +13,8 @@ from hunt_contracts.models import Listing, SearchRequest
 from pydantic import ValidationError
 
 from hunt_business.ebay import ApiBudgetExhausted, EbayApiError, EbayClient, browse_search_filter
+
+from hunt_business.offer_identity import product_key
 
 PAGE_SIZE = 200
 MAX_RESULTS_PER_CATEGORY = 10_000
@@ -28,7 +32,13 @@ class DiscoveryResult:
     requests_used: int = 0
 
 
-async def discover(request: SearchRequest, budget, client: EbayClient) -> DiscoveryResult:
+async def discover(
+    request: SearchRequest,
+    budget,
+    client: EbayClient,
+    *,
+    previous_listing_ids: set[str] | None = None,
+) -> DiscoveryResult:
     """Discover unique items in taxonomy leaves under the request's atomic call budget."""
     # Browse search defaults to listings that offer FIXED_PRICE; auctions-only items need a
     # separate documented filter decision and are intentionally not implied by this MVP slice.
@@ -49,6 +59,7 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
             max_price=request.max_price,
             currency=request.currency,
             exclude_sellers=request.exclude_sellers,
+            **({"item_condition": request.item_condition} if request.item_condition != "any" else {}),
         )
     except EbayApiError as error:
         stop(error.reason_code)
@@ -58,10 +69,12 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
         tree_id = await client.category_tree_id(request_budget)
         root = await client.category_subtree(request_budget, tree_id, request.category_id)
         leaves = _leaf_ids(root, stop)
-        for category_id in leaves:
-            result.categories_scanned.append(category_id)
-            offset = 0
-            page_size = min(PAGE_SIZE, request.candidate_depth)
+        pending = deque((category_id, 0) for category_id in leaves)
+        while pending:
+            category_id, offset = pending.popleft()
+            if category_id not in result.categories_scanned:
+                result.categories_scanned.append(category_id)
+            page_size = 1 if request.balance_categories else min(PAGE_SIZE, request.candidate_depth)
             while offset < MAX_RESULTS_PER_CATEGORY:
                 if len(seen) >= request.candidate_depth:
                     stop("candidate_depth_reached")
@@ -75,6 +88,7 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
                     max_price=request.max_price,
                     currency=request.currency,
                     exclude_sellers=request.exclude_sellers,
+                    **({"item_condition": request.item_condition} if request.item_condition != "any" else {}),
                 )
                 rows = page.get("itemSummaries")
                 if (
@@ -100,7 +114,49 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
                     break
 
                 for row in rows:
+                    if previous_listing_ids:
+                        listing = _listing_from_summary(row)
+                        if listing is not None and listing.item_id in previous_listing_ids:
+                            if "previous_listings_skipped" not in result.reason_codes:
+                                result.reason_codes.append("previous_listings_skipped")
+                            continue
+                    brand_required = (
+                        request.brand_filter != "any"
+                        or request.include_brands
+                        or request.exclude_brands
+                    )
                     listing = _listing_from_summary(row)
+                    needs_price = (
+                        listing is not None
+                        and (request.min_price is not None or request.max_price is not None)
+                        and "variant_price" not in listing.unresolved_fields
+                        and (listing.price is None or listing.currency is None)
+                    )
+                    needs_brand = brand_required and isinstance(row, dict) and not row.get("localizedAspects")
+                    if (needs_price or needs_brand) and isinstance(row, dict) and isinstance(row.get("itemId"), str):
+                        try:
+                            details = await client.item_details(request_budget, row["itemId"])
+                        except ApiBudgetExhausted:
+                            stop("api_budget_exhausted")
+                            details = None
+                        except EbayApiError as error:
+                            stop(error.reason_code)
+                            details = None
+                        if details is None:
+                            pass
+                        elif details.get("itemId") != row["itemId"]:
+                            stop("item_detail_identity_mismatch")
+                        else:
+                            row = {
+                                **row,
+                                **{field: details[field] for field in ("epid", "gtin", "conditionId")
+                                   if details.get(field)},
+                            }
+                            if isinstance(details.get("localizedAspects"), list) and not row.get("localizedAspects"):
+                                row["localizedAspects"] = details["localizedAspects"]
+                            if needs_price and isinstance(details.get("price"), dict):
+                                row = {**row, "price": details["price"]}
+                            listing = _listing_from_summary(row)
                     if listing is None:
                         stop("listing_fields_incomplete")
                         continue
@@ -120,6 +176,9 @@ async def discover(request: SearchRequest, budget, client: EbayClient) -> Discov
                     stop("source_result_cap")
                     break
                 offset = next_offset
+                if request.balance_categories:
+                    pending.append((category_id, offset))
+                    break
             else:
                 if offset >= MAX_RESULTS_PER_CATEGORY:
                     stop("source_result_cap")
@@ -291,6 +350,23 @@ def _listing_from_summary(row: object) -> Listing | None:
     )
     if shipping_unresolved:
         unresolved.append("shipping")
+    delivery_start, delivery_end = _estimated_delivery_from_summary(row)
+    if delivery_start is None or delivery_end is None:
+        unresolved.append("estimated_delivery_window")
+    attributes = {}
+    if key := product_key(row, variation_id):
+        attributes["product_key"] = key
+    if isinstance(row.get("conditionId"), str):
+        attributes["condition_id"] = row["conditionId"]
+    raw_aspects = row.get("localizedAspects")
+    aspects = {}
+    if isinstance(raw_aspects, list):
+        for aspect in raw_aspects:
+            if isinstance(aspect, dict) and isinstance(aspect.get("value"), str):
+                aspects.setdefault(str(aspect.get("name", "")).strip().casefold(), aspect["value"])
+    for label in ("model", "mpn", "size", "pack size", "number in pack", "unit quantity"):
+        if value := aspects.get(label):
+            attributes[label] = value
     try:
         return Listing(
             item_id=item_id,
@@ -299,6 +375,22 @@ def _listing_from_summary(row: object) -> Listing | None:
             price=amount,
             shipping=shipping,
             currency=currency,
+            estimated_delivery_start=delivery_start,
+            estimated_delivery_end=delivery_end,
+            seller_username=(
+                row.get("seller", {}).get("username")
+                if isinstance(row.get("seller"), dict)
+                else None
+            ),
+            seller_score=(
+                row.get("seller", {}).get("feedbackScore")
+                if isinstance(row.get("seller"), dict)
+                and type(row["seller"].get("feedbackScore")) is int
+                and row["seller"]["feedbackScore"] >= 0
+                else None
+            ),
+            brand=aspects.get("brand"),
+            attributes=attributes,
             unresolved_fields=unresolved,
         )
     except ValidationError:
@@ -332,3 +424,44 @@ def _shipping_from_summary(
     if len(costs) != 1:
         return None, True
     return next(iter(costs))[0], False
+
+
+def _estimated_delivery_from_summary(row: dict[str, Any]) -> tuple[date | None, date | None]:
+    options = row.get("shippingOptions")
+    if not isinstance(options, list) or not options:
+        return None, None
+    starts: list[date] = []
+    ends: list[date] = []
+    starts_complete = True
+    ends_complete = True
+    for option in options:
+        if not isinstance(option, dict):
+            return None, None
+        start = _parse_estimated_delivery_date(option.get("minEstimatedDeliveryDate"))
+        end = _parse_estimated_delivery_date(option.get("maxEstimatedDeliveryDate"))
+        if start is not None and end is not None and start > end:
+            return None, None
+        if start is None:
+            starts_complete = False
+        else:
+            starts.append(start)
+        if end is None:
+            ends_complete = False
+        else:
+            ends.append(end)
+    return (
+        min(starts) if starts_complete and starts else None,
+        max(ends) if ends_complete and ends else None,
+    )
+
+
+def _parse_estimated_delivery_date(value: object) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.date()
