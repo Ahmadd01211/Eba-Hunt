@@ -144,3 +144,9 @@ Completed searches show identifier coverage and separate views for new matching 
 
 Do not point the production domain at this preview before completing the
 hosted checks. Retention remains off when its configured day counts are zero.
+
+To verify a domain after promotion, open /api/release on that domain. It
+reports the running backend, demo/live mode, and Git revision when Vercel
+provides it. Compare the revision with the deployment shown in Vercel. A
+404 on this endpoint alongside a successful build means the domain is
+serving a deployment without the release check.
