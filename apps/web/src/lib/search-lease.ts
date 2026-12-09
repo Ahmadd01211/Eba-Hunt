@@ -33,11 +33,14 @@ export async function reserveSearchCall(db: Queryable, lease: Lease) {
   return reserved.rowCount === 1;
 }
 
-export async function finishSearch(db: Queryable, lease: Lease, state: TerminalState) {
+export async function finishSearch(db: Queryable, lease: Lease, state: TerminalState, reason: string | null = null) {
   const changed = await db.query(`
-    UPDATE jobs SET state = $3, lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
+    UPDATE jobs SET state = $3, lease_owner = NULL, lease_expires_at = NULL, updated_at = now(),
+      truncated = truncated OR $3 = 'partial',
+      reason_codes = CASE WHEN $4::text IS NULL OR reason_codes ? $4::text
+        THEN reason_codes ELSE reason_codes || jsonb_build_array($4::text) END
     WHERE ${activeLease} AND $3 IN ('completed', 'partial', 'failed')
-  `, [lease.id, lease.owner, state]);
+  `, [lease.id, lease.owner, state, reason]);
   return changed.rowCount === 1;
 }
 

@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { claimSearch, finishSearch, reserveSearchCall, saveSearchResult } from "./search-lease";
+import { runBrowseSearch } from "./search-runner";
 
 it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
   "rejects a second claim, limits calls, and fences writes from an expired owner",
@@ -46,6 +47,46 @@ it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
       expect(await finishSearch(client, first, "completed")).toBe(false);
       expect(await finishSearch(client, second, "completed")).toBe(true);
       expect(await claimSearch(client, id, 60)).toBeNull();
+    } finally {
+      await client.query("ROLLBACK");
+      await client.end();
+    }
+  },
+);
+
+it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
+  "runs a queued Browse job to saved results with a mocked eBay response",
+  async () => {
+    const client = new Client({
+      connectionString: "postgresql://hunt:local-dev-only@127.0.0.1:54329/hunt",
+      connectionTimeoutMillis: 3000,
+    });
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      const id = randomUUID();
+      await client.query(
+        "INSERT INTO jobs (id, idempotency_key, request_hash, request_json, window_end, deadline_at) VALUES ($1, $2, 'test', $3, now(), now() + interval '1 minute')",
+        [id, id, JSON.stringify({
+          marketplace: "EBAY_US", category_id: "200", destination_zip: "10001",
+          candidate_depth: 20, max_api_calls: 10, currency: "USD", sales_windows: [{ days: 30 }],
+        })],
+      );
+      const quota = vi.fn(async () => {});
+      await runBrowseSearch(client, id, {
+        async searchCategory(_market, _search, reserve) {
+          await reserve();
+          return { itemSummaries: [{
+            itemId: "v1|123456789|0", title: "Test listing",
+            itemWebUrl: "https://www.ebay.com/itm/123456789", price: { value: "12", currency: "USD" },
+          }] };
+        },
+      }, quota);
+      const job = await client.query("SELECT state, matched, budget_used FROM jobs WHERE id = $1", [id]);
+      expect(job.rows).toEqual([{ state: "completed", matched: 1, budget_used: 1 }]);
+      const results = await client.query("SELECT item_id FROM job_results WHERE job_id = $1", [id]);
+      expect(results.rows).toEqual([{ item_id: "123456789" }]);
+      expect(quota).toHaveBeenCalledExactlyOnceWith(null);
     } finally {
       await client.query("ROLLBACK");
       await client.end();
