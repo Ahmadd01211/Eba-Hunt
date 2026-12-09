@@ -66,7 +66,7 @@ export function evaluateBrowseListing(value: unknown, search: Search): Result | 
     check("sales", null, "history_unavailable");
   }
   const productId = string(item.epid);
-  const attributes = productId && /^\d{1,32}$/.test(productId) ? { product_key: "epid:" + productId } : {};
+  const attributes: Record<string, string | string[]> = productId && /^\d{1,32}$/.test(productId) ? { product_key: "epid:" + productId } : {};
   return {
     listing: {
       item_id: id, title, url, price, currency, attributes, brand: null, shipping: null,
