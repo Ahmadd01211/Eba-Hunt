@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash, timingSafeEqual } from "node:crypto";
+import { resolveAccount } from "./account";
 import { createClient } from "redis";
 import { createEbayClient, EbayError } from "./ebay-client";
 
@@ -13,23 +13,6 @@ if redis.call('INCR', KEYS[1]) == 1 then redis.call('EXPIRE', KEYS[1], 86400) en
 if redis.call('INCR', KEYS[2]) == 1 then redis.call('EXPIRE', KEYS[2], 86400) end
 return 0
 `;
-
-const digest = (value: string) => createHash("sha256").update(value).digest();
-
-function accountId(headers: Headers): string {
-  const mode = process.env.HUNT_AUTH_MODE ?? "local";
-  if (mode === "local" && process.env.VERCEL !== "1") return "local";
-  const expected = process.env.HUNT_AUTH_GATEWAY_SECRET ?? "";
-  if (mode !== "gateway" || expected.length < 32) {
-    throw new EbayError(503, "Account authentication is unconfigured.");
-  }
-  const secret = headers.get("x-hunt-gateway-secret") ?? "";
-  const subject = headers.get("x-hunt-account") ?? "";
-  if (!/^[!-~]{1,255}$/.test(subject) || !timingSafeEqual(digest(secret), digest(expected))) {
-    throw new EbayError(401, "Sign in to access Hunt.");
-  }
-  return digest(subject).toString("hex");
-}
 
 function newRedisClient(url: string) {
   return createClient({
@@ -61,7 +44,7 @@ function getRedis() {
 let ebayClient: ReturnType<typeof createEbayClient> | undefined;
 
 export async function loadEbayCategories(marketplace: string, headers: Headers) {
-  const account = accountId(headers);
+  const account = (resolveAccount(headers) ?? "local");
   const id = process.env.EBAY_CLIENT_ID;
   const secret = process.env.EBAY_CLIENT_SECRET;
   if (!id || !secret) throw new EbayError(503, "category_provider_unconfigured");

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { forwardJson, forwardToBusinessApi } from "@/lib/server-api";
 import { demoCategories, demoModeEnabled } from "@/lib/demo-fixtures";
 import { loadEbayCategories } from "@/lib/ebay-categories";
+import { AccountError } from "@/lib/account";
 import { EbayError } from "@/lib/ebay-client";
 
 export async function GET(request: Request) {
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
       "/v1/categories?marketplace=" + encodeURIComponent(marketplace),
     ));
   } catch (error) {
-    if (error instanceof EbayError) {
+    if (error instanceof EbayError || error instanceof AccountError) {
       return NextResponse.json({ detail: error.message }, { status: error.status });
     }
     return NextResponse.json({ detail: "The category service is unavailable." }, { status: 503 });
