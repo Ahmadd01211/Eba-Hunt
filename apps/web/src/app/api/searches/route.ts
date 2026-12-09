@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { demoModeEnabled, demoSearchJob } from "@/lib/demo-fixtures";
 
-import { AccountError, resolveAccount } from "@/lib/account";
+import { AccountError, currentAccount } from "@/lib/account";
 import { parseSearchRequest, SearchInputError } from "@/lib/search-input";
 import { createOwnedSearch, SearchConflict } from "@/lib/search-repository";
 
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     if (request.headers.get("sec-fetch-site") === "cross-site") {
       return NextResponse.json({ detail: "Cross-site requests are unavailable." }, { status: 403 });
     }
-    const account = resolveAccount(request.headers);
+    const account = await currentAccount(request.headers);
     const input = parseSearchRequest(JSON.parse(body));
     const view = await createOwnedSearch(input, idempotencyKey, account);
     return NextResponse.json(view, {

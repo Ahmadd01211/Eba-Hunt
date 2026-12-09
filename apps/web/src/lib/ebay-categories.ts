@@ -1,6 +1,6 @@
 import "server-only";
 
-import { resolveAccount } from "./account";
+import { currentAccount } from "./account";
 import { createClient } from "redis";
 import { createEbayClient, EbayError } from "./ebay-client";
 
@@ -66,6 +66,6 @@ export async function reserveEbayQuota(account: string | null) {
 }
 
 export async function loadEbayCategories(marketplace: string, headers: Headers) {
-  const account = resolveAccount(headers);
+  const account = await currentAccount(headers);
   return getEbayClient().categories(marketplace, () => reserveEbayQuota(account));
 }

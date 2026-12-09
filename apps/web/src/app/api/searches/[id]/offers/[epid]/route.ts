@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { demoModeEnabled } from "@/lib/demo-fixtures";
 import { offerBrowserId } from "@/lib/offer-browser";
 
-import { AccountError, resolveAccount } from "@/lib/account";
+import { AccountError, currentAccount } from "@/lib/account";
 import { EbayError } from "@/lib/ebay-client";
 import { OfferLimit, offerPage } from "@/lib/offers";
 
@@ -20,7 +20,7 @@ async function offers(request: Request, context: { params: Promise<{ id: string;
     return NextResponse.json({ detail: "Cross-site offer lookups are unavailable." }, { status: 403 });
   }
   try {
-    const account = resolveAccount(request.headers);
+    const account = await currentAccount(request.headers);
     const product = epid.startsWith("gtin-") ? "gtin:" + epid.slice(5) : "epid:" + epid;
     const page = await offerPage(id, product, Number(offset), request.method === "POST", account, await offerBrowserId());
     return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });

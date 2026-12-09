@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { demoModeEnabled, demoSearchJob } from "@/lib/demo-fixtures";
 
-import { AccountError, resolveAccount } from "@/lib/account";
+import { AccountError, currentAccount } from "@/lib/account";
 import { readOwnedSearch } from "@/lib/search-repository";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -10,7 +10,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return NextResponse.json({ detail: "Invalid search ID." }, { status: 400 });
   if (demoModeEnabled()) return NextResponse.json({ ...demoSearchJob, id });
   try {
-    const view = await readOwnedSearch(id, resolveAccount(request.headers));
+    const view = await readOwnedSearch(id, await currentAccount(request.headers));
     return NextResponse.json(view ?? { detail: "search_not_found" }, {
       status: view ? 200 : 404,
       headers: { "Cache-Control": "no-store" },

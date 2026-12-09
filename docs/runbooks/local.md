@@ -150,3 +150,11 @@ reports the running backend, demo/live mode, and Git revision when Vercel
 provides it. Compare the revision with the deployment shown in Vercel. A
 404 on this endpoint alongside a successful build means the domain is
 serving a deployment without the release check.
+
+For direct Google sign-in, set HUNT_AUTH_MODE=google and configure
+AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET, and an independent AUTH_SECRET of at
+least 32 characters. Register https://orbitworks.click/api/auth/callback/google
+as an authorized redirect URI on your Google OAuth web client. For preview
+testing, also register the exact preview origin with the same path.
+Google accounts are keyed by their verified provider ID. Existing gateway
+searches retain their original account owners.
