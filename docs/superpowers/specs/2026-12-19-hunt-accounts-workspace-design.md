@@ -42,3 +42,10 @@ Keep the private collector separate. Live purchase history remains disabled pend
 3. Push reviewed changes to the GitHub branch for a Vercel preview. Check deployment status and the served revision. Confirm the preview has authentication secrets, a permitted callback URL, an isolated migrated database, Redis, eBay credentials, mail delivery and scheduled recovery before claiming end-to-end live readiness. A missing provider must be reported separately from a successful build. Keep the existing live domain unchanged during preview testing.
 
 The builder may choose internal component boundaries, database indexes, email transport implementation and exact layout breakpoints while preserving this behavior.
+
+
+## Acceptance details from design review
+
+- The approved account layouts have one narrow, left-aligned form on a plain light background, the Hunt mark above a serif heading, permanent labels, password visibility controls, and one full-width green action. Keep Forgot password beside the sign-in password label. Follow the main action with an “or” divider, Google when available, and a link to switch forms. The recovery request includes a Google account hint. A successful reset directs the user back to sign-in. No email addresses or access tokens appear in confirmation URLs.
+- A verified email/password identity and a Google identity can use the same address and remain separate. Show the sign-in method in account context and explain on signup that existing Google users should continue with Google to keep their searches. Password recovery affects only the email/password identity. No Google address index or automatic linking is needed.
+- Start new jobs from the submission request with Next.js after-response processing. The existing authenticated dispatch endpoint remains the retry path for interrupted jobs. Verify a scheduled invocation against an isolated preview from provider execution logs or a controlled queued job completed without browser polling. Document any required scheduler configuration. A manual invocation verifies the endpoint only. Keep production schedules untouched and report unavailable evidence.
