@@ -5,6 +5,7 @@ import { offerBrowserId } from "@/lib/offer-browser";
 import { AccountError, currentAccount } from "@/lib/account";
 import { EbayError } from "@/lib/ebay-client";
 import { OfferLimit, offerPage } from "@/lib/offers";
+import { isSameOriginSearch } from "@/lib/search-origin";
 
 async function offers(request: Request, context: { params: Promise<{ id: string; epid: string }> }) {
   const { id, epid } = await context.params;
@@ -16,7 +17,7 @@ async function offers(request: Request, context: { params: Promise<{ id: string;
   }
   const offset = new URL(request.url).searchParams.get("offset") ?? "0";
   if (!/^\d{1,4}$/.test(offset)) return NextResponse.json({ detail: "Invalid offer page." }, { status: 400 });
-  if (request.method === "POST" && request.headers.get("sec-fetch-site") === "cross-site") {
+  if (request.method === "POST" && !isSameOriginSearch(request)) {
     return NextResponse.json({ detail: "Cross-site offer lookups are unavailable." }, { status: 403 });
   }
   try {

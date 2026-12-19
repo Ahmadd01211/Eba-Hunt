@@ -46,6 +46,7 @@ export async function finishSearch(db: Queryable, lease: Lease, state: TerminalS
 
 export async function saveSearchResult(
   db: Queryable, lease: Lease, result: components["schemas"]["ListingResult"],
+  observedAt = new Date(),
 ) {
   const saved = await db.query(`
     WITH locked AS (
@@ -54,7 +55,17 @@ export async function saveSearchResult(
       INSERT INTO job_results (job_id, item_id, result_json)
       SELECT id, $3, $4::jsonb FROM locked
       ON CONFLICT (job_id, item_id) DO NOTHING
-      RETURNING result_json
+      RETURNING item_id, result_json
+    ), observed AS (
+      INSERT INTO marketplace_offers (marketplace, item_id, product_key, destination_zip, listing_json, observed_at)
+      SELECT request_json ->> 'marketplace', item_id, result_json #>> '{listing,attributes,product_key}',
+        request_json ->> 'destination_zip', result_json -> 'listing', $5::timestamptz
+      FROM inserted CROSS JOIN locked
+      WHERE request_json ->> 'marketplace' IS NOT NULL AND request_json ->> 'destination_zip' IS NOT NULL
+      ON CONFLICT (marketplace, item_id) DO UPDATE SET
+        product_key = excluded.product_key, destination_zip = excluded.destination_zip,
+        listing_json = excluded.listing_json, observed_at = excluded.observed_at
+      WHERE marketplace_offers.observed_at <= excluded.observed_at
     ), decisions AS (
       SELECT existing.result_json ->> 'decision' AS decision
       FROM job_results existing JOIN locked ON locked.id = existing.job_id
@@ -75,7 +86,7 @@ export async function saveSearchResult(
       unverified = greatest(j.unverified, counts.unverified),
       updated_at = now()
     FROM locked, counts WHERE j.id = locked.id
-  `, [lease.id, lease.owner, result.listing.item_id, JSON.stringify(result)]);
+  `, [lease.id, lease.owner, result.listing.item_id, JSON.stringify(result), observedAt]);
   return saved.rowCount === 1;
 }
 

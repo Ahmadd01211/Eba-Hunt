@@ -23,9 +23,13 @@ export function resolveAccount(headers: Headers): string | null {
 }
 
 export async function currentAccount(headers: Headers): Promise<string | null> {
-  if (process.env.HUNT_AUTH_MODE !== "google") return resolveAccount(headers);
+  const mode = process.env.HUNT_AUTH_MODE;
+  if (mode !== "google" && mode !== "accounts") return resolveAccount(headers);
   const { auth, googleConfigured } = await import("@/auth");
-  if (!googleConfigured()) throw new AccountError(503, "Google sign-in is unconfigured.");
+  const { passwordConfigured } = await import("./password-accounts");
+  if (!googleConfigured() && !passwordConfigured()) {
+    throw new AccountError(503, "Account authentication is unconfigured.");
+  }
   const session = await auth();
   const id = session && "huntAccountId" in session ? session.huntAccountId : null;
   if (typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)) {

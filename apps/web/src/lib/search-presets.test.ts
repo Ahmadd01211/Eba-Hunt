@@ -89,3 +89,14 @@ describe("search preset storage", () => {
     expect(deleteSearchPreset("Cards")).toEqual([{ name: "Toys", values }]);
   });
 });
+
+it("keeps identical preset names separate by account and preserves unscoped local data", () => {
+  localStorage.clear();
+  saveSearchPreset("Cards", values);
+  saveSearchPreset("Cards", { ...values, zip: "94105" }, localStorage, "account-A");
+  expect(readSearchPresets(localStorage, "account-B")).toEqual([]);
+  expect(readSearchPresets(localStorage, "account-A")[0].values.zip).toBe("94105");
+  deleteSearchPreset("Cards", localStorage, "account-A");
+  expect(readSearchPresets(localStorage, "account-A")).toEqual([]);
+  expect(readSearchPresets()).toEqual([{ name: "Cards", values }]);
+});

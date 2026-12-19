@@ -1,9 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { getEbayClient, reserveEbayQuota } from "@/lib/ebay-categories";
-import { collectHistory } from "@/lib/history-client";
 import { database } from "@/lib/search-repository";
 import { pruneExpiredData } from "@/lib/retention";
-import { runBrowseSearch } from "@/lib/search-runner";
+import { dispatchSearch } from "@/lib/search-dispatch";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -26,7 +24,7 @@ export async function GET(request: Request) {
       ORDER BY created_at, id LIMIT 1
     `);
     const id = available.rows[0]?.id;
-    const processed = id ? await runBrowseSearch(db, id, getEbayClient(), reserveEbayQuota, collectHistory) : false;
+    const processed = id ? await dispatchSearch(id) : false;
     await pruneExpiredData(db);
     return Response.json({ processed: processed === true }, { headers: { "Cache-Control": "no-store" } });
   } catch {

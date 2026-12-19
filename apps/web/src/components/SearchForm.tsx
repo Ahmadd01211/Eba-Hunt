@@ -1,204 +1,235 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CategoryPicker } from "./CategoryPicker";
+import { Icon } from "./WorkspaceIcon";
 import { ApiError, createSearch, getCategories } from "@/lib/api";
 import type { CategoryNode, JobView, SearchRequest } from "@/lib/api-types";
-import { deleteSearchPreset, readSearchPresets, saveSearchPreset, type SearchPreset } from "@/lib/search-presets";
+import { saveSearchPreset, type SearchPresetValues } from "@/lib/search-presets";
 
-type SearchFormProps = { onCreated: (job: JobView) => void };
+const defaults = {
+  itemCondition: "any", sellerScoreOperator: "gte", balanceCategories: "false",
+  minimumSellerScore: "", brandFilter: "any", sellerInclusions: "", brandInclusions: "",
+  brandExclusions: "", marketplace: "EBAY_US", categoryId: "", categoryName: "",
+  zip: "10001", currency: "USD", depth: "25", calls: "50", sellerExclusions: "",
+  minPrice: "", maxPrice: "", days: "30", minSales: "", maxSales: "",
+  deliveryDays: "", deliveryOperator: "lte",
+};
 
-export function SearchForm({ onCreated }: SearchFormProps) {
-  const marketplace = "EBAY_US";
-  const [sellerScoreOperator, setSellerScoreOperator] = useState<"gte" | "lte" | "gt" | "lt">("gte");
-  const [minimumSellerScore, setMinimumSellerScore] = useState("");
-  const [itemCondition, setItemCondition] = useState<"any" | "new" | "used">("any");
-  const [brandFilter, setBrandFilter] = useState<"any" | "branded" | "unbranded">("any");
-  const [balanceCategories, setBalanceCategories] = useState(false);
-  const [categoryAttempt, setCategoryAttempt] = useState(0);
-  const [categoryId, setCategoryId] = useState("");
-  const [zip, setZip] = useState("10001");
-  const currency = "USD";
-  const [depth, setDepth] = useState("25");
-  const [calls, setCalls] = useState("50");
-  const [sellerInclusions, setSellerInclusions] = useState("");
-  const [brandInclusions, setBrandInclusions] = useState("");
-  const [brandExclusions, setBrandExclusions] = useState("");
-  const [sellerExclusions, setSellerExclusions] = useState("");
-  const [minPrice, setMinPrice] = useState("");
-  const [maxPrice, setMaxPrice] = useState("");
-  const [days, setDays] = useState("30");
-  const [minSales, setMinSales] = useState("");
-  const [maxSales, setMaxSales] = useState("");
-  const [deliveryDays, setDeliveryDays] = useState("");
-  const [deliveryOperator, setDeliveryOperator] = useState<"gt" | "lte">("lte");
+type SearchFormProps = {
+  onCreated: (job: JobView, values: SearchPresetValues) => void;
+  initial?: SearchPresetValues;
+  onClose?: () => void;
+  accountId?: string;
+  sample?: boolean;
+};
+
+function list(value: string) {
+  return value.split(",").map(name => name.trim()).filter(Boolean);
+}
+
+export function activeFilters(v?: SearchPresetValues) {
+  if (!v) return 0;
+  return [v.minPrice || v.maxPrice, v.itemCondition && v.itemCondition !== "any",
+    v.brandFilter && v.brandFilter !== "any", v.minimumSellerScore, v.deliveryDays,
+    v.sellerInclusions, v.sellerExclusions, v.brandInclusions, v.brandExclusions,
+    v.balanceCategories === "true"].filter(Boolean).length;
+}
+
+export function SearchForm({ onCreated, initial, onClose, accountId, sample = false }: SearchFormProps) {
+  const [v, set] = useState({ ...defaults, ...initial });
   const [categories, setCategories] = useState<CategoryNode[]>([]);
-  const [presets, setPresets] = useState<SearchPreset[]>([]);
-  const [presetName, setPresetName] = useState("");
-  const [selectedPreset, setSelectedPreset] = useState("");
-  const [presetMessage, setPresetMessage] = useState("");
+  const [categoryAttempt, retry] = useState(0);
+  const [pickerVersion, setPickerVersion] = useState(0);
   const [categoryError, setCategoryError] = useState("");
-  const [error, setError] = useState("");
+  const [expired, setExpired] = useState(false);
+  const [error, setError] = useState<{ message: string; field?: string }>();
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => setPresets(readSearchPresets()), []);
+  const [showSave, setShowSave] = useState(false);
+  const [presetName, setPresetName] = useState("");
+  const [notice, setNotice] = useState("");
+  const advanced = useRef<HTMLDetailsElement>(null);
+  const balanced = v.balanceCategories === "true";
 
   useEffect(() => {
     let active = true;
-    getCategories(marketplace).then((result) => {
-      if (active) { setCategories(result); setCategoryError(""); }
-    }).catch((error: unknown) => {
+    getCategories("EBAY_US", sample).then(result => {
       if (!active) return;
-      if (error instanceof ApiError && error.status === 401) {
-        setCategoryError("Your session has ended. Reload this page to sign in again.");
-      } else if (error instanceof ApiError && error.status === 429) {
+      setCategories(result);
+      setCategoryError(result.length ? "" : "No categories available. Try again shortly.");
+    }).catch((caught: unknown) => {
+      if (!active) return;
+      if (caught instanceof ApiError && caught.status === 401) setExpired(true);
+      else if (caught instanceof ApiError && caught.status === 429)
         setCategoryError("The eBay request allowance has been reached. Try again later.");
-      } else if (error instanceof ApiError && error.message === "category_provider_unconfigured") {
+      else if (caught instanceof ApiError && caught.message === "category_provider_unconfigured")
         setCategoryError("Category search is missing its server configuration.");
-      } else {
-        setCategoryError("Categories could not be loaded. Try again shortly.");
-      }
+      else setCategoryError("Categories could not be loaded. Try again shortly.");
     });
     return () => { active = false; };
-  }, [marketplace, categoryAttempt]);
+  }, [categoryAttempt, sample]);
+
+  function update(patch: Partial<typeof defaults>) {
+    set(old => ({ ...old, ...patch }));
+    setNotice("");
+    setError(undefined);
+  }
+
+  function field(key: keyof typeof defaults) {
+    return {
+      name: key, value: v[key], onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+        update({ [key]: event.target.value }),
+      "aria-invalid": error?.field === key || undefined,
+      "aria-describedby": error?.field === key ? "filter-error" : undefined,
+    };
+  }
+
+  function reset() {
+    update(defaults);
+    setPickerVersion(old => old + 1);
+    setShowSave(false);
+    setPresetName("");
+    if (advanced.current) advanced.current.open = false;
+  }
+
+  function validate() {
+    if (!v.categoryId) return { field: "categoryId", message: "Choose a category." };
+    if (v.minPrice && v.maxPrice && Number(v.minPrice) > Number(v.maxPrice))
+      return { field: "minPrice", message: "Minimum price must be less than or equal to maximum price." };
+    if (v.deliveryDays && (!/^\d{1,3}$/.test(v.deliveryDays) || Number(v.deliveryDays) > 365))
+      return { field: "deliveryDays", message: "Delivery days must be between 0 and 365." };
+    for (const key of ["sellerInclusions", "sellerExclusions", "brandInclusions", "brandExclusions"] as const) {
+      const names = list(v[key]);
+      const seller = key.startsWith("seller");
+      const label = seller ? "Seller IDs" : "Brand names";
+      const limit = seller ? 250 : 100;
+      if (names.length > limit) return { field: key, message: `Use up to ${limit} ${label.toLowerCase()}.` };
+      if (new Set(names.map(name => name.toLowerCase())).size !== names.length)
+        return { field: key, message: label + " must be unique." };
+      if (seller && names.some(name => name.length > 100 || /[\s|{},]/.test(name)))
+        return { field: key, message: "Seller IDs cannot contain spaces or filter separators." };
+      if (!seller && names.some(name => Array.from(name).length > 200))
+        return { field: key, message: "Use up to 200 characters per brand." };
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
-    const minPriceValue = minPrice === "" ? null : Number(minPrice);
-    const maxPriceValue = maxPrice === "" ? null : Number(maxPrice);
-    if (minPriceValue !== null && maxPriceValue !== null && minPriceValue > maxPriceValue) {
-      setError("Minimum price must be less than or equal to maximum price."); return;
-    }
-    if (!categoryId) { setError("Choose a category."); return; }
-    if (deliveryDays !== "" && (!/^\d{1,3}$/.test(deliveryDays) || Number(deliveryDays) > 365)) {
-      setError("Delivery days must be between 0 and 365."); return;
-    }
-    const excludeSellers = sellerExclusions.split(",").map((seller) => seller.trim()).filter(Boolean);
-    if (excludeSellers.length > 250) { setError("You can exclude up to 250 sellers."); return; }
-    if (new Set(excludeSellers.map((seller) => seller.toLowerCase())).size !== excludeSellers.length) { setError("Seller IDs must be unique."); return; }
-    if (excludeSellers.some((seller) => seller.length > 100 || /[\s|{},]/.test(seller))) {
-      setError("Seller IDs cannot contain spaces or filter separators."); return;
+    const problem = validate();
+    setError(problem);
+    if (problem) {
+      const input = event.currentTarget.querySelector<HTMLElement>(problem.field === "categoryId"
+        ? ".category-picker select:invalid, .category-picker select:disabled" : `[name="${problem.field}"]`);
+      if (input?.closest("details") && advanced.current) advanced.current.open = true;
+      input?.focus();
+      return;
     }
     const request: SearchRequest = {
-      include_sellers: sellerInclusions.split(",").map(x=>x.trim()).filter(Boolean),
-      include_brands: brandInclusions.split(",").map(x=>x.trim()).filter(Boolean),
-      exclude_brands: brandExclusions.split(",").map(x=>x.trim()).filter(Boolean),
-      seller_score_operator: sellerScoreOperator,
-      minimum_seller_score: minimumSellerScore === "" ? null : Number(minimumSellerScore), brand_filter: brandFilter,
-      item_condition: itemCondition,
-      balance_categories: balanceCategories,
-      marketplace, category_id: categoryId.trim(), destination_zip: zip.trim(),
-      candidate_depth: Number(depth), max_api_calls: Number(calls), currency, exclude_sellers: excludeSellers,
-      min_price: minPriceValue, max_price: maxPriceValue,
-      delivery_days: deliveryDays === "" ? null : Number(deliveryDays),
-      delivery_operator: deliveryDays === "" ? null : deliveryOperator,
+      include_sellers: list(v.sellerInclusions), exclude_sellers: list(v.sellerExclusions),
+      include_brands: list(v.brandInclusions), exclude_brands: list(v.brandExclusions),
+      seller_score_operator: v.sellerScoreOperator as SearchRequest["seller_score_operator"],
+      minimum_seller_score: v.minimumSellerScore === "" ? null : Number(v.minimumSellerScore),
+      brand_filter: v.brandFilter as SearchRequest["brand_filter"],
+      item_condition: v.itemCondition as SearchRequest["item_condition"],
+      balance_categories: balanced, marketplace: "EBAY_US", currency: "USD",
+      category_id: v.categoryId, destination_zip: v.zip.trim(),
+      candidate_depth: Number(v.depth), max_api_calls: Number(v.calls),
+      min_price: v.minPrice === "" ? null : Number(v.minPrice),
+      max_price: v.maxPrice === "" ? null : Number(v.maxPrice),
+      delivery_days: v.deliveryDays === "" ? null : Number(v.deliveryDays),
+      delivery_operator: v.deliveryDays === "" ? null : v.deliveryOperator as "gt" | "lte",
       sales_windows: [{ days: 30, minimum: null, maximum: null }],
     };
     setSubmitting(true);
     try {
-      onCreated(await createSearch(request, crypto.randomUUID()));
+      onCreated(await createSearch(request, crypto.randomUUID(), sample), v);
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Could not start the search. Check your connection and try again.");
+      if (caught instanceof ApiError && caught.status === 401) setExpired(true);
+      else setError({ message: caught instanceof ApiError ? caught.message : "Could not start the search. Check your connection and try again." });
     } finally { setSubmitting(false); }
   }
 
-  function currentPresetValues() {
-    return { itemCondition, sellerScoreOperator, balanceCategories: String(balanceCategories), minimumSellerScore, brandFilter, sellerInclusions, brandInclusions, brandExclusions, marketplace, categoryId, zip, currency, depth, calls, sellerExclusions, minPrice, maxPrice, days, minSales, maxSales, deliveryDays, deliveryOperator };
+  function save() {
+    if (!saveSearchPreset(presetName, v, undefined, accountId)) {
+      setNotice("Could not save. Check the name, available storage and 20-search limit.");
+      return;
+    }
+    setShowSave(false);
+    setPresetName("");
+    setNotice("Saved on this device.");
   }
 
-  function savePreset() {
-    const saved = saveSearchPreset(presetName, currentPresetValues());
-    if (!saved) { setPresetMessage("Could not save this search. Check the name or remove an old saved search."); return; }
-    setPresets(saved);
-    const savedName = presetName.trim();
-    setSelectedPreset(savedName);
-    setPresetMessage("Saved on this device.");
-  }
-
-  function loadPreset() {
-    const preset = presets.find((entry) => entry.name === selectedPreset);
-    if (!preset) return;
-    const values = preset.values;
-    if (values.marketplace !== "EBAY_US") { setPresetMessage("This preset belongs to another marketplace. Choose a US category."); return; }
-    setBalanceCategories(values.balanceCategories === "true");
-    setSellerScoreOperator((values.sellerScoreOperator ?? "gte") as typeof sellerScoreOperator);
-    setMinimumSellerScore(values.minimumSellerScore ?? "");
-    setItemCondition(values.itemCondition === "new" || values.itemCondition === "used" ? values.itemCondition : "any");
-    setBrandFilter((values.brandFilter ?? "any") as "any" | "branded" | "unbranded");
-    setSellerInclusions(values.sellerInclusions ?? "");
-    setBrandInclusions(values.brandInclusions ?? "");
-    setBrandExclusions(values.brandExclusions ?? "");
-    setCategoryId(values.categoryId);
-    setZip(values.zip);
-
-    setDepth(values.depth);
-    setCalls(values.calls);
-    setSellerExclusions(values.sellerExclusions);
-    setMinPrice(values.minPrice);
-    setMaxPrice(values.maxPrice);
-    setDays(values.days);
-    setMinSales(values.minSales);
-    setMaxSales(values.maxSales);
-    setDeliveryDays(values.deliveryDays);
-    setDeliveryOperator(values.deliveryOperator as "gt" | "lte");
-    setPresetMessage(`Loaded ${preset.name}.`);
-  }
-
-  function removePreset() {
-    if (!selectedPreset) return;
-    const remaining = deleteSearchPreset(selectedPreset);
-    setPresets(remaining);
-    setSelectedPreset("");
-    setPresetMessage("Saved search deleted.");
-  }
-
-
-  return (
-    <form className="search-form" onSubmit={submit} aria-label="Search settings">
-      <div className="form-intro"><div><p className="eyebrow">SEARCH SETTINGS</p><h2>Find products on eBay US</h2></div><span className="safe-note">US marketplace &middot; USD</span></div>
-
-      <div className="form-grid">
-        <div className="category-field"><CategoryPicker key={String(balanceCategories)} allowParent={balanceCategories} nodes={categories} value={categoryId} onChange={setCategoryId} />{categoryError && <span role="alert" className="field-note">{categoryError}<button type="button" onClick={() => setCategoryAttempt(value => value + 1)}>Retry categories</button></span>}</div>
-        <label>Minimum item price<input type="number" min="0" step="0.01" value={minPrice} onChange={(event) => setMinPrice(event.target.value)} placeholder="Any" /></label>
-        <label>Maximum item price<input type="number" min="0" step="0.01" value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} placeholder="Any" /></label>
-        <label>Ship-to postal / ZIP code<input value={zip} onChange={(event) => setZip(event.target.value)} required maxLength={20} /></label>
-        <label>Item condition
-          <select value={itemCondition} onChange={(event) => setItemCondition(event.target.value as typeof itemCondition)}>
-            <option value="any">Any condition</option>
-            <option value="new">Brand new</option>
-            <option value="used">Used</option>
-          </select>
-        </label>
-        <label>Brand<select value={brandFilter} onChange={(event) => setBrandFilter(event.target.value as typeof brandFilter)}><option value="any">Any brand status</option><option value="branded">Branded</option><option value="unbranded">Unbranded</option></select></label>
-        <fieldset className="comparison-field"><legend>Seller feedback score</legend><div className="filter-pair"><select aria-label="Seller score condition" value={sellerScoreOperator} onChange={event=>setSellerScoreOperator(event.target.value as typeof sellerScoreOperator)}><option value="gte">At least (&ge;)</option><option value="lte">At most (&le;)</option><option value="gt">More than (&gt;)</option><option value="lt">Less than (&lt;)</option></select><input aria-label="Seller feedback score" type="number" min="0" step="1" value={minimumSellerScore} onChange={event=>setMinimumSellerScore(event.target.value)} placeholder="Any score" /></div><span className="field-note">Number of seller feedback ratings.</span></fieldset>
-        <fieldset className="comparison-field"><legend>Estimated delivery</legend><div className="filter-pair"><select aria-label="Delivery days comparison" value={deliveryOperator} onChange={event=>setDeliveryOperator(event.target.value as "gt" | "lte")}><option value="lte">Within (&le;)</option><option value="gt">More than (&gt;)</option></select><input aria-label="Estimated delivery days" type="number" min="0" max="365" step="1" value={deliveryDays} onChange={event=>setDeliveryDays(event.target.value)} placeholder="Any days" /></div><span className="field-note">Days from today, based on eBay's latest arrival estimate.</span></fieldset>
+  return <form className="search-form" onSubmit={submit} aria-label="Search settings">
+    <div className="filter-heading">
+      <h2>Filters</h2>
+      <button type="button" onClick={reset}>Reset</button>
+      {onClose && <button type="button" className="mobile-only" aria-label="Close filters" onClick={onClose}><Icon name="close" /></button>}
+    </div>
+    <div className="form-grid">
+      <CategoryPicker key={pickerVersion} allowParent={balanced} nodes={categories} value={v.categoryId}
+        unavailable={!!categoryError || expired} invalid={error?.field === "categoryId"}
+        onChange={(categoryId, categoryName = "") => update({ categoryId, categoryName })} />
+      {categoryError && <div role="alert" className="form-error">{categoryError}
+        <button type="button" onClick={() => retry(value => value + 1)}>Retry categories</button>
+      </div>}
+      <div className="pair">
+        <label>Min price<span className="money"><input {...field("minPrice")} type="number" min="0" step="0.01" placeholder="Any" /></span></label>
+        <label>Max price<span className="money"><input {...field("maxPrice")} type="number" min="0" step="0.01" placeholder="Any" /></span></label>
       </div>
-      <details className="advanced-options"><summary>Advanced filters <span>Seller lists, brand lists & search limits</span></summary><div className="form-grid">
-        <label>Marketplace<input value="United States (eBay US)" readOnly /></label>
-        <label className="toggle-row"><input aria-label="Search across subcategories" type="checkbox" checked={balanceCategories} onChange={event=>{setBalanceCategories(event.target.checked); setCategoryId("");}} /><span>Search across subcategories<small>Spread products across subcategories. Choose a broader category when enabled.</small></span></label>
-        <label>Include eBay sellers<input value={sellerInclusions} onChange={event=>setSellerInclusions(event.target.value)} placeholder="e.g. seller-one, seller-two" /></label>
-        <label>Include brands<input value={brandInclusions} onChange={event=>setBrandInclusions(event.target.value)} placeholder="e.g. Nike, Adidas" /></label>
-        <label>Exclude brands<input value={brandExclusions} onChange={event=>setBrandExclusions(event.target.value)} placeholder="e.g. Nike, Adidas" /></label>
-        <label>Exclude eBay sellers<input aria-label="Exclude eBay sellers" aria-describedby="exclude-sellers-note" value={sellerExclusions} onChange={(event) => setSellerExclusions(event.target.value)} placeholder="Comma-separated IDs Â· optional" maxLength={25_500} /><span className="field-note" id="exclude-sellers-note">Separate usernames with commas. Listings from these sellers are excluded.</span></label>
-        <label>Currency<input value="USD" readOnly /></label>
-        <label>Candidate limit<input type="number" min="1" step="1" value={depth} onChange={(event) => setDepth(event.target.value)} required /></label>
-        <label>API call budget<input type="number" min="1" step="1" value={calls} onChange={(event) => setCalls(event.target.value)} required /></label>
-      </div></details>
-      <details className="search-presets"><summary>Saved searches <span>Optional</span></summary>
-        <div className="preset-controls">
-          <label>Search name<input value={presetName} onChange={(event) => setPresetName(event.target.value)} maxLength={40} placeholder="e.g. Trading cards" /></label>
-          <button type="button" onClick={savePreset}>Save search</button>
-          <label>Saved searches<select aria-label="Saved searches" value={selectedPreset} onChange={(event) => setSelectedPreset(event.target.value)}><option value="">Choose a saved search</option>{presets.map((preset) => <option key={preset.name} value={preset.name}>{preset.name}</option>)}</select></label>
-          <button type="button" onClick={loadPreset} disabled={!selectedPreset}>Apply search</button>
-          <button type="button" className="preset-remove" onClick={removePreset} disabled={!selectedPreset}>Delete search</button>
+      <div className="pair">
+        <label>Ship to ZIP<input {...field("zip")} required maxLength={20} autoComplete="postal-code" /></label>
+        <label>Condition<select {...field("itemCondition")}>
+          <option value="any">Any</option><option value="new">New</option><option value="used">Used</option>
+        </select></label>
+      </div>
+      <label>Brand<select {...field("brandFilter")}>
+        <option value="any">Any brand</option><option value="branded">Branded</option><option value="unbranded">Unbranded</option>
+      </select></label>
+      <fieldset><legend>Seller feedback</legend><div className="pair">
+        <select aria-label="Seller score condition" {...field("sellerScoreOperator")}>
+          <option value="gte">At least</option><option value="lte">At most</option><option value="gt">More than</option><option value="lt">Less than</option>
+        </select>
+        <input aria-label="Seller feedback score" type="number" min="0" step="1" placeholder="Any" {...field("minimumSellerScore")} />
+      </div></fieldset>
+      <fieldset><legend>Delivery</legend><div className="pair">
+        <select aria-label="Delivery days comparison" {...field("deliveryOperator")}>
+          <option value="lte">Within</option><option value="gt">More than</option>
+        </select>
+        <input aria-label="Estimated delivery days" type="number" min="0" max="365" step="1" placeholder="Any days" {...field("deliveryDays")} />
+      </div></fieldset>
+      <details className="advanced-options" ref={advanced}><summary>Advanced filters <Icon name="down" /></summary>
+        <div className="form-grid">
+          <label className="balance"><input type="checkbox" checked={balanced} onChange={e => {
+            update({ balanceCategories: String(e.target.checked), categoryId: "", categoryName: "" });
+            setPickerVersion(old => old + 1);
+          }} />Search across subcategories</label>
+          <p>Enable this to select a broader category. Separate seller IDs and brand names with commas.</p>
+          <label>Include eBay sellers<input {...field("sellerInclusions")} /></label>
+          <label>Exclude eBay sellers<input {...field("sellerExclusions")} maxLength={25500} /></label>
+          <label>Include brands<input {...field("brandInclusions")} /></label>
+          <label>Exclude brands<input {...field("brandExclusions")} /></label>
+          <div className="pair">
+            <label>Candidate limit<input type="number" min="1" max="2147483647" required {...field("depth")} /></label>
+            <label>API call budget<input type="number" min="1" max="2147483647" required {...field("calls")} /></label>
+          </div>
+          <label>Marketplace<input value="United States (eBay US)" readOnly /></label>
+          <label>Currency<input value="USD" readOnly /></label>
         </div>
-        <p>Reuse your filters next time. Saved in this browser.</p>
-        {presetMessage && <span className="preset-message" role="status">{presetMessage}</span>}
       </details>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="form-actions"><p>Choose a category and add any filters you need.</p><button type="submit" disabled={submitting}>{submitting ? "Startingâ€¦" : "Start search"}<span aria-hidden="true"> â†—</span></button></div>
-    </form>
-  );
+    </div>
+    <div className="form-actions">
+      {expired && <div role="alert" className="form-error">Your session has ended. <a href="/login">Sign in again</a></div>}
+      {error && <p className="form-error" id="filter-error" role="alert">{error.message}</p>}
+      {notice && <p role="status">{notice}</p>}
+      <button className="primary" type="submit" disabled={submitting || expired}><Icon name="search" />{submitting ? "Starting…" : "Search listings"}</button>
+      {showSave ? <div className="save-controls">
+        <label>Search name<input autoFocus value={presetName} maxLength={40} onChange={e => setPresetName(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); save(); } }} /></label>
+        <div className="pair">
+          <button type="button" onClick={() => setShowSave(false)}>Cancel</button>
+          <button type="button" className="outline" onClick={save} disabled={!presetName.trim()}>Save</button>
+        </div>
+      </div> : <button type="button" onClick={() => { setShowSave(true); setNotice(""); }}><Icon name="save" />Save search</button>}
+    </div>
+  </form>;
 }

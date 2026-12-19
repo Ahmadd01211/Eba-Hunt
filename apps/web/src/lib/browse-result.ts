@@ -26,7 +26,9 @@ export function evaluateBrowseListing(value: unknown, search: Search, conditionF
   if (!id || !title || !url) return null;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return null;
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port ||
+        !/^(?:www\.)?ebay\.(?:com|co\.uk|ca|com\.au)$/.test(parsed.hostname) ||
+        /^\/itm\/(?:[^/]+\/)?(\d{9,15})\/?$/.exec(parsed.pathname)?.[1] !== id) return null;
   } catch {
     return null;
   }

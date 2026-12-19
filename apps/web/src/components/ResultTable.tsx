@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Icon } from "./WorkspaceIcon";
 import type { ListingResult } from "@/lib/api-types";
 import type { components } from "@/lib/api-types.generated";
 import { downloadResultsCsv } from "@/lib/csv-export";
 
 type Props = {
+  title?: string;
+  filters?: ReactNode;
+  progress?: ReactNode;
+  zip?: string;
+  sample?: boolean;
   results: ListingResult[];
   searchId?: string;
   relatedOffers?: ListingResult[];
@@ -55,7 +61,8 @@ function ListingSpecifications({ listing }: { listing: ListingResult["listing"] 
   });
 }
 
-function ProductOffers({ offers, searchId, identifier, savedPage }: {
+function ProductOffers({ offers, searchId, identifier, savedPage, sample }: {
+  sample?: boolean;
   offers: ListingResult[];
   searchId?: string;
   identifier?: string;
@@ -77,6 +84,7 @@ function ProductOffers({ offers, searchId, identifier, savedPage }: {
     setNotice("");
     try {
       const response = await fetch(`${endpoint}?offset=${offset}`, { method: "POST", cache: "no-store" });
+      if (response.status === 401) { setNotice("Your session has ended."); return; }
       if (response.status === 429) {
         const seconds = Number(response.headers.get("Retry-After"));
         setNotice(seconds > 0
@@ -98,8 +106,8 @@ function ProductOffers({ offers, searchId, identifier, savedPage }: {
     }
   }
 
-  return <details>
-    <summary>{combined.size} offers found</summary>
+  return <section className="offers">
+    <h3>Seller offers ({combined.size})</h3>
     {endpoint && !page?.cached && <button type="button" disabled={pending} onClick={() => void load()}>
       {pending ? "Checking offers" : "Find more offers on eBay"}
     </button>}
@@ -108,19 +116,19 @@ function ProductOffers({ offers, searchId, identifier, savedPage }: {
     </button>}
     {page?.fetched_at && <small>Checked on eBay <time dateTime={page.fetched_at}>{new Date(page.fetched_at).toLocaleString()}</time></small>}
     {!page?.fetched_at && savedPage?.saved_at && <small>Latest saved offer <time dateTime={savedPage.saved_at}>{new Date(savedPage.saved_at).toLocaleString()}</time></small>}
-    {notice && <small role="status">{notice}</small>}
+    {notice && <small role="status">{notice} {notice === "Your session has ended." && <a href="/login">Sign in again</a>}</small>}
     <ul>
       {[...combined.values()].map(({ listing, decision, conditions }) => <li key={listing.item_id}>
-        <a href={listing.url} target="_blank" rel="noreferrer">{listing.seller_username ?? `Item ${listing.item_id}`}</a>
-        <small>{listing.price == null ? "Price unavailable" : `${listing.currency ?? ""} ${listing.price}`} ? {reasonLabel(decision)}</small>
-        {listing.shipping != null && <small>Shipping {listing.currency} {listing.shipping}</small>}
-        {listing.estimated_delivery_end && <small>Estimated arrival by {listing.estimated_delivery_end}</small>}
-        {listing.seller_score != null && <small>Feedback {listing.seller_score}</small>}
+        {sample ? <strong>{listing.seller_username}</strong> :
+          <a href={listing.url} target="_blank" rel="noreferrer">{listing.seller_username ?? `Item ${listing.item_id}`}</a>}
+        <span>{priceLabel(listing)} · {shippingLabel(listing)}</span>
+        <span>{feedback(listing)} · {delivery(listing)}</span>
+        <span>{decisions[decision]}</span>
         {conditions.filter(condition => condition.state !== "pass").map(condition =>
           <small key={condition.name}>{reasonLabel(condition.reason)}</small>)}
       </li>)}
     </ul>
-  </details>;
+  </section>;
 }
 
 function reasonLabel(code: string) {
@@ -179,36 +187,7 @@ function sortGroup(results: ListingResult[], mode: SortMode) {
     .map(({ result }) => result);
 }
 
-function ResultGroup({ title, results, offers, searchId, savedPages }: Props & {
-  title: string;
-  offers: Map<string, ListingResult[]>;
-  savedPages: Record<string, OfferPage>;
-}) {
-  if (!results.length) return null;
-  const showHistory = results.some(result => (result.windows?.length ?? 0) > 0);
-  return <section className="result-group"><h3>{title}<span>{results.length}</span></h3><div className="table-scroll" tabIndex={0} role="region" aria-label={`${title} product table`}><table><thead><tr><th scope="col">Product</th><th scope="col">Filter decision</th>{showHistory && <th scope="col">Sales total coverage</th>}<th scope="col">Price</th><th scope="col">Estimated delivery</th><th scope="col">Evidence notes</th></tr></thead><tbody>{results.map((result) => {
-    const key = productKey(result);
-    const identifier = key.startsWith("epid:") ? key.slice(5)
-      : key.startsWith("gtin:") ? `gtin-${key.slice(5)}` : undefined;
-    const productOffers = offers.get(key) ?? [];
-    const evidence = evidenceLabel(result);
-    const reasons = [...new Set([
-      ...(result.windows ?? []).flatMap((window) => window.reason_codes ?? []),
-      ...(result.conditions ?? []).filter((condition) => condition.state === "unresolved").map((condition) => condition.name),
-      ...(result.conditions ?? []).filter((condition) => condition.state !== "pass").map((condition) => condition.reason),
-    ])];
-    const decisionLabel = result.decision === "verified_match" ? "Verified match" : result.decision === "unverified" ? "Unverified" : "Rejected";
-    const coverage = result.windows?.length
-      ? result.windows.map((window) => `${window.start.slice(0, 10)} to ${window.end.slice(0, 10)} · ${window.page_refs?.length ?? 0} page(s)`).join("; ")
-      : "No history window recorded";
-    const delivery = result.listing.estimated_delivery_start && result.listing.estimated_delivery_end
-      ? `${result.listing.estimated_delivery_start} to ${result.listing.estimated_delivery_end}`
-      : "Unavailable";
-    return <tr key={result.listing.item_id}><td><a href={result.listing.url} target="_blank" rel="noreferrer">{result.listing.title}</a><small>Item {result.listing.item_id}</small><ListingSpecifications listing={result.listing} />{result.listing.brand && <small className="listing-meta">Brand: {result.listing.brand}</small>}{result.listing.seller_username && <small className="listing-meta">Seller: {result.listing.seller_username}{result.listing.seller_score != null ? ` | Feedback ${result.listing.seller_score.toLocaleString()}` : ""}</small>}{(productOffers.length > 1 || (identifier && searchId)) && <ProductOffers key={`${searchId}:${key}`} offers={productOffers} searchId={searchId} identifier={identifier} savedPage={savedPages[key]} />}</td><td><span className={`decision decision-${result.decision}`}>{decisionLabel}</span></td>{showHistory && <td><strong>{evidence.primary}</strong><small>{evidence.detail}<br />Window / pages: {coverage}</small></td>}<td>{result.listing.price == null ? "—" : `${result.listing.currency ?? ""} ${result.listing.price}`}</td><td>{delivery}<small>eBay estimate; not guaranteed</small></td><td>{reasons.length ? <ul>{reasons.map((reason) => <li key={reason}>{reasonLabel(reason)}</li>)}</ul> : <span className="muted">No coverage issues reported</span>}</td></tr>;
-  })}</tbody></table></div></section>;
-}
-
-export function ResultTable({ results, searchId, relatedOffers = [], loadSavedOffers = true, searchHistory }: Props) {
+export function ResultTable({ results, title, zip, filters, progress, sample, searchId, relatedOffers = [], loadSavedOffers = true, searchHistory }: Props) {
   const [batch, setBatch] = useState<{ id: string; products: Record<string, OfferPage> }>();
   const hasCatalogProducts = results.some(catalogKey);
   useEffect(() => {
@@ -225,6 +204,7 @@ export function ResultTable({ results, searchId, relatedOffers = [], loadSavedOf
     return () => abort.abort();
   }, [searchId, hasCatalogProducts, loadSavedOffers]);
   const savedPages = batch?.id === searchId ? batch?.products ?? {} : {};
+  const more = useRef<HTMLDetailsElement>(null);
   const [activeView, setActiveView] = useState("all");
   const [sortMode, setSortMode] = useState<SortMode>("discovery");
   const groups = [
@@ -288,24 +268,179 @@ export function ResultTable({ results, searchId, relatedOffers = [], loadSavedOf
     }
     return { ...group, products };
   });
-  if (!results.length) return <div className="empty-results"><span aria-hidden="true">⌕</span><h3>No product results yet</h3><p>Choose a category and start your search. Matching listings will appear here.</p></div>;
+  function selectView(key: string) {
+    setActiveView(key);
+    if (more.current?.open) {
+      more.current.open = false;
+      more.current.querySelector("summary")?.focus();
+    }
+  }
+  function viewButton(option: typeof views[number]) {
+    return <button key={option.key} type="button" aria-pressed={view.key === option.key}
+      aria-label={`${option.label} ${option.count}`} onClick={() => selectView(option.key)}>
+      {option.key === "all" ? <>All<span className="wide-text"> products</span></> :
+        option.key === "review" ? <><span className="wide-text">Needs review</span><span className="short-text">Review</span></> : option.label}
+      <span className="view-count">{option.count}</span>
+    </button>;
+  }
+  const productCount = views[0].count;
   return <div className="results-list">
-    {searchHistory && <p className="reason-line">{identified.length} of {results.length} listings have a catalog identifier</p>}
-    <div className="result-views" role="group" aria-label="Filter displayed results">
-      {views.map(option => <button key={option.key} type="button" aria-pressed={view.key === option.key} onClick={() => setActiveView(option.key)}>
-        {option.label}<span>{option.count}</span>
-      </button>)}
+    <div className="result-heading">
+      <div>
+        <h1>{title ?? "Search results"}</h1>
+        <p>{productCount} product{productCount === 1 ? "" : "s"} from {results.length} listing{results.length === 1 ? "" : "s"}
+          {zip && <span> · Shipping to {zip}</span>}
+          {sample && <span> · Sample data</span>}
+        </p>
+      </div>
+      <div className="result-actions">{filters}
+        <button className="outline" type="button" disabled={!visibleResults.length}
+          onClick={() => downloadResultsCsv(visibleResults, searchId)}><Icon name="download" />Export CSV</button>
+      </div>
     </div>
-    {view.key === "new-products" && <p>Matching catalog products you haven't seen in earlier searches with the same settings.</p>}
-    {view.key === "new-offers" && <p>Matching listings you haven't seen before for products from earlier searches with the same settings.</p>}
-    {view.key === "duplicates" && <p>Compare these listings with similar titles. Check the model, size, and pack quantity before treating them as the same product.</p>}
-    <div className="results-toolbar"><div className="results-sort"><label htmlFor="results-sort">Sort results</label><select id="results-sort" value={sortMode} onChange={(event) => setSortMode(event.target.value as SortMode)}>
-      <option value="discovery">Recommended · discovery order</option>
-      <option value="price-ascending">Price · low to high</option>
-      <option value="price-descending">Price · high to low</option>
-      {results.some(result=>(result.windows?.length ?? 0)>0) && <option value="sales-descending">Observed sales · high to low</option>}
-    </select></div><button className="button button-secondary export-button" type="button" onClick={() => downloadResultsCsv(visibleResults, searchId)}>Export CSV</button></div>
-    {visibleResults.length === 0 && <div className="empty-results"><h3>No products in this view</h3><p>Choose All products to see the rest of your results.</p></div>}
-    {productGroups.map((group) => <ResultGroup key={group.title} title={group.title} results={group.products} offers={offers} searchId={searchId} savedPages={savedPages} />)}
+    <div className="result-views" role="group" aria-label="Filter displayed results">
+      {views.slice(0, 4).map(viewButton)}
+      <details className="popup more-views" ref={more}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
+        onKeyDown={event => {
+          if (event.key === "Escape") {
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }
+        }}>
+        <summary className={views.indexOf(view) > 3 ? "selected" : ""}>More <Icon name="down" /></summary>
+        <div>
+          <span className="short-text">{viewButton(views[3])}</span>
+          {views.slice(4).map(viewButton)}
+          <button type="button" onClick={() => { more.current!.open = false; document.getElementById("results-sort")?.focus(); }}>Sort results</button>
+        </div>
+      </details>
+    </div>
+    <div className="results-toolbar">
+      {progress}
+      <label>Sort by<select id="results-sort" aria-label="Sort results" value={sortMode} onChange={event => setSortMode(event.target.value as SortMode)}>
+        <option value="discovery">Discovery order</option>
+        <option value="price-ascending">Price · low to high</option>
+        <option value="price-descending">Price · high to low</option>
+        {results.some(result => result.windows?.length) && <option value="sales-descending">Observed sales · high to low</option>}
+      </select></label>
+    </div>
+    {views.indexOf(view) >= 3 && <p className="view-description" role="status"><strong>{view.label} ({view.count})</strong>
+      {view.key === "new-products" && " · Matching catalog products not seen in earlier searches with the same settings."}
+      {view.key === "new-offers" && " · New matching listings for products found in earlier searches with the same settings."}
+      {view.key === "duplicates" && " · Check model, size and quantity before treating similar titles as the same product."}
+    </p>}
+    {visibleResults.length === 0 ? <div className="empty-results">
+      <h2>No products in this view</h2>
+      <button onClick={() => selectView("all")}>Show all products</button>
+    </div> : <table aria-label="Listing comparison">
+      <thead><tr>
+        <th scope="col">Product</th><th scope="col">Item price</th><th scope="col">Seller</th>
+        <th scope="col">Est. delivery</th><th scope="col">Status</th>
+      </tr></thead>
+      <tbody>
+        {productGroups.flatMap(group => group.products).map(result => {
+          const key = productKey(result);
+          return <ProductRow key={key} result={result} offers={offers.get(key) ?? []}
+            savedPage={savedPages[key]} searchId={searchId} sample={sample} />;
+        })}
+      </tbody>
+    </table>}
+    {searchHistory && <p className="catalog-note">{identified.length} of {results.length} listings have a catalog identifier</p>}
   </div>;
+}
+
+const decisions = { verified_match: "Match", unverified: "Needs review", rejected: "Excluded" };
+type Listing = ListingResult["listing"];
+
+function money(value: Listing["price"], currency: Listing["currency"]) {
+  if (value == null || String(value).trim() === "" || !Number.isFinite(Number(value))) return null;
+  const amount = Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return currency === "USD" ? "$" + amount : [currency, amount].filter(Boolean).join(" ");
+}
+
+function priceLabel(listing: Listing) {
+  return money(listing.price, listing.currency) ?? "Price unavailable";
+}
+
+function shippingLabel(listing: Listing) {
+  const cost = money(listing.shipping, listing.currency);
+  if (!cost) return "Shipping unavailable";
+  return Number(listing.shipping) === 0 ? "Free shipping" : "+ " + cost;
+}
+
+function feedback(listing: Listing) {
+  return listing.seller_score == null ? "Feedback unavailable" : listing.seller_score.toLocaleString("en-US") + " feedback";
+}
+
+const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+function delivery(listing: Listing) {
+  const start = listing.estimated_delivery_start;
+  const end = listing.estimated_delivery_end;
+  if (!end || !Number.isFinite(Date.parse(end))) return "Unavailable";
+  const last = dateFormat.format(new Date(end));
+  if (!start || !Number.isFinite(Date.parse(start))) return "By " + last;
+  if (start === end) return last;
+  return dateFormat.format(new Date(start)) + "–" + (start.slice(0, 7) === end.slice(0, 7) ? Number(end.slice(8, 10)) : last);
+}
+
+function ProductRow({ result, offers, savedPage, searchId, sample }: {
+  result: ListingResult;
+  offers: ListingResult[];
+  savedPage?: OfferPage;
+  searchId?: string;
+  sample?: boolean;
+}) {
+  const [expanded, toggle] = useState(false);
+  const id = useId();
+  const { listing, decision, conditions, windows } = result;
+  const model = listing.attributes?.model;
+  const key = productKey(result);
+  const identifier = key.startsWith("epid:") ? key.slice(5) :
+    key.startsWith("gtin:") ? "gtin-" + key.slice(5) : undefined;
+  const total = new Set([...offers, ...(savedPage?.offers ?? [])].map(offer => offer.listing.item_id)).size;
+  const evidence = evidenceLabel(result);
+  const reasons = new Set(windows?.flatMap(window => window.reason_codes ?? []));
+  return <>
+    <tr className="product-row" onClick={() => toggle(!expanded)}>
+      <td className="product-title">
+        <button type="button" aria-expanded={expanded} aria-controls={expanded ? id : undefined}>{listing.title}</button>
+        <small>{typeof model === "string" && <span>{model}</span>}
+          <span className="offer-count">{total} {total === 1 ? "offer" : "offers"}</span>
+        </small>
+      </td>
+      <td className="price"><strong>{priceLabel(listing)}</strong><small>{shippingLabel(listing)}</small></td>
+      <td className="seller">{listing.seller_username ?? "Seller unavailable"}<small>{feedback(listing)}</small></td>
+      <td className="delivery"><span className="short-text">Estimated arrival </span><span>{delivery(listing)}</span></td>
+      <td className="decision"><span className={decision}><Icon name={decision} />{decisions[decision]}</span>
+        <Icon name={expanded ? "down" : "next"} /></td>
+    </tr>
+    {expanded && <tr id={id}><td className="expanded" colSpan={5}>
+      <div className="product-detail">
+        <div>
+          <h3>Listing details</h3>
+          {sample ? <p>Sample item {listing.item_id}</p> :
+            <a href={listing.url} target="_blank" rel="noreferrer">View item {listing.item_id} on eBay <Icon name="arrow" /></a>}
+          <ListingSpecifications listing={listing} />
+          {listing.brand && <small>Brand: {listing.brand}</small>}
+          <small>Delivery is an estimate, not a guarantee.</small>
+          <h3>Filter criteria</h3>
+          {conditions.map(({ name, state, reason }) => <p key={name}>
+            {reasonLabel(name)} · {state === "pass" ? "Pass" : state === "fail" ? "Excluded" : "Needs review"}
+            <small>{reasonLabel(reason)}</small>
+          </p>)}
+          {!!windows?.length && <>
+            <h3>Sales total coverage</h3>
+            <p>{evidence.primary}</p>
+            <small>{evidence.detail}</small>
+            {windows.map(window => <small key={window.start}>
+              Window / pages: {window.start.slice(0, 10)} to {window.end.slice(0, 10)} · {window.page_refs?.length ?? 0} page(s)
+            </small>)}
+            {[...reasons].map(reason => <small key={reason}>{reasonLabel(reason)}</small>)}
+          </>}
+        </div>
+        <ProductOffers offers={offers} savedPage={savedPage} searchId={searchId} identifier={identifier} sample={sample} />
+      </div>
+    </td></tr>}
+  </>;
 }

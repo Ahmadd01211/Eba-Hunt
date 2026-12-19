@@ -1,10 +1,15 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { demoModeEnabled, demoSearchJob } from "@/lib/demo-fixtures";
 
 import { AccountError, currentAccount } from "@/lib/account";
 import { parseSearchRequest, SearchInputError } from "@/lib/search-input";
 import { createOwnedSearch, SearchConflict } from "@/lib/search-repository";
+import { dispatchSearch } from "@/lib/search-dispatch";
+import { isSameOriginSearch } from "@/lib/search-origin";
+
+export const runtime = "nodejs";
+export const maxDuration = 120;
 
 export async function POST(request: Request) {
   const idempotencyKey = request.headers.get("Idempotency-Key")?.trim();
@@ -27,12 +32,22 @@ export async function POST(request: Request) {
     }
   }
   try {
-    if (request.headers.get("sec-fetch-site") === "cross-site") {
+    if (!isSameOriginSearch(request)) {
       return NextResponse.json({ detail: "Cross-site requests are unavailable." }, { status: 403 });
     }
     const account = await currentAccount(request.headers);
     const input = parseSearchRequest(JSON.parse(body));
     const view = await createOwnedSearch(input, idempotencyKey, account);
+    if (view.state === "queued") {
+      after(async () => {
+        try {
+          await dispatchSearch(view.id);
+        } catch {
+          // The scheduled dispatcher can reclaim a queued job or an expired lease.
+          console.error("Search processing interrupted. Scheduled recovery will retry.");
+        }
+      });
+    }
     return NextResponse.json(view, {
       status: 202,
       headers: { Location: "/api/searches/" + view.id, "Cache-Control": "no-store" },

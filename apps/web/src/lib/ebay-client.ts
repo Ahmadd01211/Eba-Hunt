@@ -15,7 +15,8 @@ type CategorySearch = {
   condition: "any" | "new" | "used";
   excludeSellers: string[];
 };
-type Reserve = () => Promise<void>;
+// A leased worker also supplies the remaining job time after reserving quota.
+type Reserve = () => Promise<number | void>;
 
 function marketCountry(market: Market) {
   const country = countries.get(market.marketplace);
@@ -38,7 +39,7 @@ function deliveryFilter(market: Market) {
 }
 
 export class EbayError extends Error {
-  constructor(readonly status: number, detail: string) {
+  constructor(readonly status: number, detail: string, readonly retryable = status === 503) {
     super(detail);
   }
 }
@@ -47,20 +48,20 @@ export function createEbayClient(clientId: string, secret: string, transport = f
   let token: { value: string; expires: number } | undefined;
   let pending: Promise<string> | undefined;
 
-  async function request(path: string, reserve: () => Promise<void>, init: RequestInit) {
-    await reserve();
+  async function request(path: string, reserve: Reserve, init: RequestInit) {
+    const remaining = await reserve();
     const response = await transport(origin + path, {
       ...init,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(Math.min(10_000, remaining ?? 10_000)),
     });
     if (response.status === 429) throw new EbayError(429, "eBay request allowance reached.");
-    if (!response.ok) throw new EbayError(503, "category_provider_unavailable");
+    if (!response.ok) throw new EbayError(503, "category_provider_unavailable", response.status >= 500 || response.status === 408);
     return response.json();
   }
 
-  async function getToken(reserve: () => Promise<void>) {
+  async function getToken(reserve: Reserve) {
     if (token && token.expires > Date.now()) return token.value;
     if (pending) return pending;
     pending = (async () => {

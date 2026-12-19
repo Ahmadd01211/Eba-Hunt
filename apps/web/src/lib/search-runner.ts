@@ -1,64 +1,162 @@
-import { historyConditions } from "./history-evidence";
-import type { components } from "./api-types.generated";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Client } from "pg";
+import type { components } from "./api-types.generated";
 import { evaluateBrowseListing } from "./browse-result";
-import type { createEbayClient } from "./ebay-client";
-import { parseSearchRequest } from "./search-input";
+import { EbayError, type createEbayClient } from "./ebay-client";
+import { historyConditions } from "./history-evidence";
+import { parseSearchRequest, SearchInputError } from "./search-input";
 import { claimSearch, finishSearch, reserveSearchCall, saveBrowseCursor, saveSearchResult, type BrowseCursor } from "./search-lease";
 
-class SearchBudgetExhausted extends Error {}
+type ClientMethods = ReturnType<typeof createEbayClient>;
+type Provider = Pick<ClientMethods, "searchCategory"> & Partial<Pick<ClientMethods, "leafCategories" | "itemDetails">>;
+type Job = { request_json: unknown; account_id: string | null; window_end: Date; deadline_at: Date; browse_cursor: BrowseCursor | null };
+
+class SearchStop extends Error {}
+
+function validCursor(cursor: BrowseCursor, pageSize: number) {
+  return Array.isArray(cursor.categories) && cursor.categories.length <= 100 &&
+    [null, "taxonomy_limit", "browse_offset_limit", "candidate_depth_reached", "enrichment_unavailable", "discovery_unavailable"].includes(cursor.reason) &&
+    cursor.categories.every((entry) => entry && typeof entry.category === "string" && /^\d{1,16}$/.test(entry.category) &&
+      Number.isInteger(entry.offset) && entry.offset >= 0 && entry.offset < 10000 && entry.offset % pageSize === 0);
+}
+
+function remainingTime(deadline: Date) {
+  const remaining = deadline.getTime() - Date.now();
+  if (remaining <= 0) throw new SearchStop("deadline_exceeded");
+  return remaining;
+}
+
+async function providerRequest<T>(deadline: Date, request: () => Promise<T>, failure: string): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    remainingTime(deadline);
+    try {
+      const response = await request();
+      remainingTime(deadline);
+      return response;
+    } catch (error) {
+      if (error instanceof SearchStop) throw error;
+      const remaining = remainingTime(deadline);
+      if (error instanceof EbayError && error.status === 429) throw new SearchStop("ebay_rate_limited");
+      const transient = error instanceof EbayError ? error.retryable :
+        error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError");
+      if (attempt > 0 || !transient) throw new SearchStop(failure);
+      await delay(Math.min(remaining, 200));
+    }
+  }
+}
 
 export async function runBrowseSearch(
   db: Pick<Client, "query">,
   id: string,
-  ebay: Pick<ReturnType<typeof createEbayClient>, "searchCategory"> & Partial<Pick<ReturnType<typeof createEbayClient>, "leafCategories">>,
+  source: Provider | (() => Provider),
   reserveQuota: (account: string | null) => Promise<void>,
   collect?: (payload: components["schemas"]["CollectionRequest"]) => Promise<components["schemas"]["WindowEvidence"][]>,
 ) {
   const lease = await claimSearch(db, id, 180, "nextjs");
   if (!lease) return false;
-  const snapshot = await db.query<{ request_json: unknown; account_id: string | null; window_end: Date; deadline_at: Date; browse_cursor: BrowseCursor | null }>(
+  const snapshot = await db.query<Job>(
     "SELECT request_json, account_id, window_end, deadline_at, browse_cursor FROM jobs WHERE id = $1 AND lease_owner = $2",
     [id, lease.owner],
   );
   const job = snapshot.rows[0];
   if (!job) return false;
-  const search = parseSearchRequest(job.request_json);
-  const wantsHistory = search.sales_windows.some((w) => w.minimum !== null || w.maximum !== null);
-  if ((wantsHistory && !collect) || !ebay.leafCategories) {
-    await finishSearch(db, lease, "failed", "search_mode_not_migrated");
-    return;
+  let search: ReturnType<typeof parseSearchRequest>;
+  try {
+    search = parseSearchRequest(job.request_json);
+  } catch (error) {
+    if (!(error instanceof SearchInputError)) throw error;
+    return finishSearch(db, lease, "failed", "invalid_search_request");
   }
+  const pageSize = search.balance_categories ? 1 : Math.min(50, search.candidate_depth);
+  if (job.browse_cursor !== null && !validCursor(job.browse_cursor, pageSize)) {
+    return finishSearch(db, lease, "failed", "invalid_search_request");
+  }
+  const wantsHistory = search.sales_windows.some((w) => w.minimum !== null || w.maximum !== null);
   const market = { marketplace: search.marketplace, destinationZip: search.destination_zip };
   const existing = await db.query<{ item_id: string }>("SELECT item_id FROM job_results WHERE job_id = $1", [id]);
   const seen = new Set(existing.rows.map((row) => row.item_id));
-  const pageSize = search.balance_categories ? 1 : Math.min(50, search.candidate_depth);
   let reason = job.browse_cursor?.reason ?? null;
-  async function reserve() {
-    if (!await reserveSearchCall(db, lease!)) throw new SearchBudgetExhausted();
-    await reserveQuota(job.account_id);
-  }
+  const reserve = async () => {
+    remainingTime(job.deadline_at);
+    if (!await reserveSearchCall(db, lease)) {
+      remainingTime(job.deadline_at);
+      throw new SearchStop("api_budget_exhausted");
+    }
+    try {
+      await reserveQuota(job.account_id);
+    } catch (error) {
+      if (error instanceof EbayError && error.status === 429) {
+        throw new SearchStop(error.message === "ebay_global_quota_reached" ? error.message : "ebay_account_quota_reached");
+      }
+      throw new SearchStop("ebay_quota_unavailable");
+    }
+    return remainingTime(job.deadline_at);
+  };
   try {
+    remainingTime(job.deadline_at);
+    let ebay: Provider;
+    try {
+      ebay = typeof source === "function" ? source() : source;
+    } catch {
+      throw new SearchStop("discovery_unavailable");
+    }
+    const { leafCategories, itemDetails } = ebay;
+    if ((wantsHistory && !collect) || !leafCategories) {
+      return finishSearch(db, lease, "failed", "search_mode_not_migrated");
+    }
     let categories = job.browse_cursor?.categories;
     if (!categories && seen.size < search.candidate_depth) {
-      const taxonomy = await ebay.leafCategories(search.marketplace, search.category_id, reserve);
+      const taxonomy = await providerRequest(job.deadline_at,
+        () => leafCategories(search.marketplace, search.category_id, reserve), "discovery_unavailable");
       if (taxonomy.truncated) reason = "taxonomy_limit";
       categories = taxonomy.leaves.map((category) => ({ category, offset: 0 }));
       if (!await saveBrowseCursor(db, lease, { categories, reason })) return false;
     }
     while (categories?.length && seen.size < search.candidate_depth) {
       const cursor = categories.shift()!;
-      const page = await ebay.searchCategory(market, {
+      const page = await providerRequest(job.deadline_at, () => ebay.searchCategory(market, {
         categoryId: cursor.category, limit: pageSize, offset: cursor.offset, currency: search.currency,
         minPrice: search.min_price, maxPrice: search.max_price, condition: search.item_condition,
         excludeSellers: search.exclude_sellers,
-      }, reserve);
-      if (page.total === 0 && page.itemSummaries === undefined) page.itemSummaries = [];
-      if (!Array.isArray(page.itemSummaries)) throw new Error("Invalid Browse response.");
-      for (const raw of page.itemSummaries) {
-        const result = evaluateBrowseListing(raw, search);
-        if (!result || seen.has(result.listing.item_id)) continue;
-        if (collect && wantsHistory && result.decision !== "rejected") {
+      }, reserve), "discovery_unavailable");
+      const observedAt = new Date();
+      const summaries = page.total === 0 && page.itemSummaries === undefined ? [] : page.itemSummaries;
+      if (!Array.isArray(summaries) || summaries.length > pageSize) {
+        throw new SearchStop("discovery_unavailable");
+      }
+      const more = !!page.next || (typeof page.total === "number" && page.total > cursor.offset + summaries.length);
+      if (more && !summaries.length) throw new SearchStop("discovery_unavailable");
+      for (const [index, raw] of summaries.entries()) {
+        remainingTime(job.deadline_at);
+        let result = evaluateBrowseListing(raw, search);
+        if (!result) {
+          reason ??= "discovery_unavailable";
+          continue;
+        }
+        if (seen.has(result.listing.item_id)) continue;
+        let stop: SearchStop | undefined;
+        if (itemDetails && result.decision !== "rejected" &&
+            result.conditions.some(({ name, state }) => name !== "sales" && state === "unresolved") &&
+            typeof raw.itemId === "string" && /^v1\|\d{9,15}\|\d{1,20}$/.test(raw.itemId)) {
+          try {
+            const details = await providerRequest(job.deadline_at, () => itemDetails(market, raw.itemId, reserve), "enrichment_unavailable");
+            const enriched = details.itemId === raw.itemId && evaluateBrowseListing({
+              ...raw, ...details,
+              seller: { ...(raw.seller ?? {}), ...(details.seller ?? {}) },
+              localizedAspects: [
+                ...(Array.isArray(details.localizedAspects) ? details.localizedAspects : []),
+                ...(Array.isArray(raw.localizedAspects) ? raw.localizedAspects : []),
+              ],
+            }, search);
+            if (!enriched || enriched.listing.item_id !== result.listing.item_id) throw new SearchStop("enrichment_unavailable");
+            result = enriched;
+          } catch (error) {
+            if (!(error instanceof SearchStop)) throw error;
+            if (error.message === "enrichment_unavailable") reason ??= error.message;
+            else stop = error;
+          }
+        }
+        if (!stop && collect && wantsHistory && result.decision !== "rejected") {
           result.windows = await collect({
             job_id: id, item_id: result.listing.item_id, max_requests: 3,
             window_end: job.window_end.toISOString(), deadline: job.deadline_at.toISOString(),
@@ -72,20 +170,30 @@ export async function runBrowseSearch(
           result.decision = result.conditions.some(({ state }) => state === "fail") ? "rejected"
             : result.conditions.some(({ state }) => state === "unresolved") ? "unverified" : "verified_match";
         }
-        if (!await saveSearchResult(db, lease, result)) return false;
+        if (!await saveSearchResult(db, lease, result, observedAt)) return false;
         seen.add(result.listing.item_id);
-        if (seen.size >= search.candidate_depth) break;
+        if (stop) throw stop;
+        if (seen.size >= search.candidate_depth) {
+          if (index + 1 < summaries.length || more || categories.length) reason = "candidate_depth_reached";
+          break;
+        }
       }
-      if (page.itemSummaries.length >= pageSize && page.next) {
+      if (more && summaries.length < pageSize) reason ??= "discovery_unavailable";
+      else if (more) {
         cursor.offset += pageSize;
-        if (cursor.offset >= 10000) reason = "browse_offset_limit";
+        if (cursor.offset >= 10000) reason ??= "browse_offset_limit";
         else if (search.balance_categories) categories.push(cursor);
         else categories.unshift(cursor);
       }
       if (!await saveBrowseCursor(db, lease, { categories, reason })) return false;
     }
+    if (categories?.length && seen.size >= search.candidate_depth) reason = "candidate_depth_reached";
+    remainingTime(job.deadline_at);
   } catch (error) {
-    reason = error instanceof SearchBudgetExhausted ? "api_budget_exhausted" : "discovery_unavailable";
+    // Database failures leave the last durable cursor for scheduled recovery.
+    if (!(error instanceof SearchStop)) throw error;
+    reason = error.message;
   }
-  return finishSearch(db, lease, reason ? (seen.size || reason !== "discovery_unavailable" ? "partial" : "failed") : "completed", reason);
+  const failed = !seen.size && ["discovery_unavailable", "ebay_rate_limited", "ebay_quota_unavailable"].includes(reason ?? "");
+  return finishSearch(db, lease, failed ? "failed" : reason ? "partial" : "completed", reason);
 }

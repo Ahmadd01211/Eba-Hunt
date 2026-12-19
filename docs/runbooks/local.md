@@ -158,3 +158,17 @@ as an authorized redirect URI on your Google OAuth web client. For preview
 testing, also register the exact preview origin with the same path.
 Google accounts are keyed by their verified provider ID. Existing gateway
 searches retain their original account owners.
+
+## Hunt account preview
+
+Use apps/web as the Vercel project root. The public /demo uses sample cameras and lenses without accessing private results. For account testing keep HUNT_DEMO_MODE=false. Use a separate preview PostgreSQL database. After draining the legacy worker, run the following from the repository root with HUNT_DATABASE_URL pointing to the preview database.
+
+```powershell
+python -m alembic -c services/business-api/alembic.ini upgrade head
+```
+
+Confirm the migration reaches 0010_password_accounts. Set HUNT_AUTH_MODE=accounts, AUTH_SECRET (at least 32 random characters), HUNT_DATABASE_URL, HUNT_MAIL_FROM (verified sender), RESEND_API_KEY and HUNT_APP_URL (the exact HTTPS origin, without a path). If HUNT_APP_URL is omitted on Vercel the deployment URL is used. Leave HUNT_TEST_MAIL_URL unset. For Google, configure AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET with the exact preview callback. Existing google mode also supports email accounts when configured. Google and email identities remain separate.
+
+Configure HUNT_REDIS_URL, EBAY_CLIENT_ID and EBAY_CLIENT_SECRET for live listings. Submission starts the worker after returning a response. Schedule the protected dispatch endpoint described above for abandoned jobs and verify its execution in deployment logs. Keep HUNT_ENABLE_HISTORY=false. Verify /api/release against the pushed revision. Test /signup, /login and /forgot-password, then check an owned result from another signed-in browser.
+
+For isolated local account tests, use only a disposable migrated Hunt database on loopback port 54329 with the existing local test settings. From apps/web run npm run build then npx playwright test --config playwright.accounts.config.ts. This captures email in memory on localhost and does not use eBay credentials.

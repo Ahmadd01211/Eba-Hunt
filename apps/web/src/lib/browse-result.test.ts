@@ -22,3 +22,12 @@ it("rejects mismatching sellers and unsafe listing URLs", () => {
   expect(evaluateBrowseListing({ ...listing, seller: { username: "other" } }, search)?.decision).toBe("rejected");
   expect(evaluateBrowseListing({ ...listing, itemWebUrl: "javascript:alert(1)" }, search)).toBeNull();
 });
+
+it.each([
+  "https://www.ebay.com.example.org/itm/123456789",
+  "https://www.ebay.com/itm/123456788",
+  "https://www.ebay.com:1234/itm/123456789",
+  "https://www.ebay.com/redirect?url=https://example.org",
+])("rejects off-site or mismatched links before saving a listing", (itemWebUrl) => {
+  expect(evaluateBrowseListing({ ...listing, itemWebUrl }, search)).toBeNull();
+});

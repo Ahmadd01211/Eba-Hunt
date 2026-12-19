@@ -61,7 +61,8 @@ export async function reserveEbayQuota(account: string | null) {
       process.env.HUNT_EBAY_GLOBAL_DAILY_LIMIT ?? "4000",
     ],
   });
-  if (result === 1 || result === 2) throw new EbayError(429, "eBay request allowance reached.");
+  if (result === 1) throw new EbayError(429, "ebay_account_quota_reached");
+  if (result === 2) throw new EbayError(429, "ebay_global_quota_reached");
   if (result !== 0) throw new EbayError(503, "category_provider_unavailable");
 }
 
