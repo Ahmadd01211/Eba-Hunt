@@ -18,7 +18,7 @@ it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
       const id = randomUUID();
       await client.query(
         "INSERT INTO jobs (id, idempotency_key, request_hash, request_json, window_end, deadline_at) VALUES ($1, $2, 'test', $3, now(), now() + interval '1 minute')",
-        [id, id, JSON.stringify({ max_api_calls: 1 })],
+        [id, id, JSON.stringify({ max_api_calls: 1, destination_zip: "10001", marketplace: "EBAY_US" })],
       );
       const first = await claimSearch(client, id, 60);
       expect(first).not.toBeNull();
@@ -32,7 +32,8 @@ it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
       if (!second) throw new Error("Missing replacement claim");
       const observation = {
         listing: {
-          item_id: "123456789", title: "Test listing", url: "https://example.test/item",
+          item_id: "123456789", title: "Test listing", url: "https://www.ebay.com/itm/123456789",
+          attributes: { product_key: "epid:1" },
           brand: null, currency: null, estimated_delivery_end: null, estimated_delivery_start: null,
           price: null, shipping: null, seller_score: null, seller_username: null,
         },
@@ -40,8 +41,11 @@ it.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")(
         conditions: [],
       };
       expect(await saveSearchResult(client, first, observation)).toBe(false);
+      const offers = () => client.query("SELECT listing_json ->> 'title' AS title FROM marketplace_offers WHERE marketplace = 'EBAY_US' AND item_id = '123456789'");
+      expect((await offers()).rows).toEqual([]);
       expect(await saveSearchResult(client, second, observation)).toBe(true);
-      expect(await saveSearchResult(client, second, observation)).toBe(true);
+      expect(await saveSearchResult(client, second, { ...observation, listing: { ...observation.listing, title: "Repeated" } })).toBe(true);
+      expect((await offers()).rows).toEqual([{ title: "Test listing" }]);
       const progress = await client.query("SELECT evaluated, unverified FROM jobs WHERE id = $1", [id]);
       expect(progress.rows).toEqual([{ evaluated: 1, unverified: 1 }]);
       expect(await finishSearch(client, first, "completed")).toBe(false);

@@ -4,31 +4,38 @@ const labels: Record<JobView["state"], string> = {
   queued: "Waiting to start",
   running: "Search in progress",
   completed: "Search complete",
-  partial: "Search finished with partial results",
+  partial: "Partial results",
   failed: "Search could not finish",
 };
 
+const reasons: Record<string, string> = {
+  invalid_search_request: "Invalid search settings. Check the filters and search again.",
+  deadline_exceeded: "The search reached its time limit. Try a smaller category.",
+  ebay_account_quota_reached: "Your eBay request allowance has been reached. Try again later.",
+  ebay_global_quota_reached: "Hunt reached its shared eBay request allowance. Try again later.",
+  ebay_quota_unavailable: "Hunt could not check its eBay request allowance. Try again shortly.",
+  ebay_rate_limited: "eBay temporarily limited requests. Try again later.",
+  api_budget_exhausted: "The search reached its API call limit.",
+  candidate_depth_reached: "The search reached its listing limit.",
+  taxonomy_limit: "The search reached its category limit. Choose a narrower category.",
+  browse_offset_limit: "eBay’s limit on available result pages was reached.",
+  discovery_unavailable: "Hunt could not retrieve listings from eBay. Try again shortly.",
+  enrichment_unavailable: "Some listing details could not be retrieved from eBay.",
+  oauth_network_error: "Hunt could not connect to eBay to authenticate. Try again shortly.",
+  search_mode_not_migrated: "This search mode is unavailable. Choose different filters.",
+};
+
 export function JobProgress({ job }: { job: JobView }) {
-  const { progress } = job;
-  const reasons = new Set(job.reason_codes);
-  let stopMessage = "This search could only check part of the available listings.";
-  if (reasons.has("ebay_account_quota_reached")) {
-    stopMessage = "Your eBay request allowance has been reached. Saved results are still available.";
-  } else if (reasons.has("ebay_global_quota_reached")) {
-    stopMessage = "Hunt reached its shared eBay request allowance. Try again later.";
-  } else if (reasons.has("ebay_quota_unavailable")) {
-    stopMessage = "Hunt could not check its eBay request allowance. Try again shortly.";
-  } else if (reasons.has("api_budget_exhausted")) {
-    stopMessage = "This search reached its API call limit. Results may be incomplete.";
-  } else if (reasons.has("candidate_depth_reached")) {
-    stopMessage = "This search reached its listing limit. There may be more listings to evaluate.";
-  } else if (reasons.has("oauth_network_error")) {
-    stopMessage = "Hunt could not connect to eBay to authenticate. Try again shortly.";
-  }
-  return <section className="job-progress" aria-live="polite" aria-label="Search progress">
-    <div className="progress-heading"><div><p className="eyebrow">SEARCH STATUS</p><h2>{labels[job.state]}</h2></div><span className={`state-pill state-${job.state}`}>{job.state}</span></div>
-    <div className="progress-stats"><span><strong>{progress.discovered}</strong> discovered</span><span><strong>{progress.evaluated}</strong> evaluated</span><span><strong>{progress.matched}</strong> matches</span><span><strong>{progress.unverified}</strong> need review</span></div>
-    {job.truncated && <p className="notice">{stopMessage}</p>}
-    {job.reason_codes?.length ? <p className="reason-line">{job.reason_codes.map((reason) => reason.replaceAll("_", " ")).join(" · ")}</p> : null}
-  </section>;
+  const codes = new Set(job.reason_codes);
+  const active = job.state === "queued" || job.state === "running";
+  const incomplete = job.truncated || job.state === "failed" || job.state === "partial";
+  const messages = [...codes].filter(code => !["demo_fixture_data", "previous_listings_skipped"].includes(code))
+    .map(code => reasons[code] ?? code.replaceAll("_", " "));
+  return <div role="status" className="job-progress">
+    <span>{labels[job.state]}</span>
+    {codes.has("demo_fixture_data") && <span className="sample-label"> · Sample data</span>}
+    {(active || incomplete) && <p>{job.progress.discovered} discovered · {job.progress.evaluated} evaluated · {job.progress.matched} matches · {job.progress.unverified} need review</p>}
+    {messages.map(message => <p key={message}>{message}</p>)}
+    {incomplete && !messages.length && <p>Some listings could not be checked. Try again later.</p>}
+  </div>;
 }

@@ -1,0 +1,108 @@
+.account-page {
+  --accent: #106149;
+  --border: #cdd6cf;
+  --subtle: #506159;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: clamp(24px, 6vh, 72px) 20px;
+  background: #f5f7f3;
+  color: #192c22;
+  font: 15px/1.55 "Segoe UI", system-ui, sans-serif;
+}
+.account-page *, .account-page { box-sizing: border-box; }
+.account-box {
+  width: min(100%, 436px);
+  padding: 39px 42px 34px;
+  background: #fff;
+  border: 1px solid #dbe2dc;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.account-box h1 {
+  margin: 0 0 15px;
+  color: #162e24;
+  font: 400 clamp(27px, 5vw, 32px)/1.2 Georgia, "Times New Roman", serif;
+  letter-spacing: -.035em;
+}
+.account-box p { margin: 0; color: var(--subtle); font-size: 14px; line-height: 1.6; }
+.account-box a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.account-box a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.account-box a.account-brand { display: inline-flex; align-items: center; min-height: 44px; margin: 0 0 32px; }
+.account-box a.account-brand:hover { text-decoration: none; }
+.account-box fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
+.account-field { margin-top: 20px; }
+.account-label { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; }
+.account-label a { display: inline-flex; align-items: center; font-size: 13px; min-height: 44px; margin: -12px 0; }
+.account-field label { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 600; }
+.account-field input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: #182b22;
+  padding: 0 12px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 16px;
+}
+.account-field input::placeholder { color: #6d7971; }
+.account-field input:disabled { background: #f3f5f3; }
+.account-secret { position: relative; }
+.account-secret input { padding-right: 50px; }
+.account-secret button {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--subtle);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.account-box :is(a, input, button):focus-visible { outline: 3px solid #118066; outline-offset: 3px; }
+.account-box .account-hint { font-size: 13px; margin-top: 6px; }
+.account-box .account-button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  margin: 24px 0 0;
+  border-radius: 6px;
+  padding: 9px 14px;
+  font: 600 15px/1.45 "Segoe UI", system-ui, sans-serif;
+  color: #fff;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  cursor: pointer;
+}
+.account-box .account-button:hover:not(:disabled) { background: #094733; text-decoration: none; }
+.account-box .account-button:disabled { background: #566c61; border-color: #566c61; cursor: not-allowed; }
+.account-box .account-button:disabled[aria-busy=true] { cursor: wait; }
+.account-box .secondary { color: #21362b; background: white; border-color: var(--border); }
+.account-box .secondary:hover:not(:disabled), .account-secret button:hover { background: #f4f7f3; }
+.account-divider { display: flex; align-items: center; gap: 14px; margin: 18px 0; color: var(--subtle); font-size: 13px; }
+.account-divider::before, .account-divider::after { content: ""; height: 1px; background: #dbe2dc; flex: 1; }
+.account-divider + form .secondary { margin-top: 0; }
+.account-box .account-switch, .account-back, .account-preview { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; text-align: center; gap: 5px; margin: 12px 0 0; font-size: 14px; }
+.account-switch a, .account-back, .account-preview { min-height: 44px; display: inline-flex; align-items: center; }
+.account-box .account-back, .account-box .account-preview { display: flex; width: 100%; }
+.account-box .account-preview { font-size: 13px; color: var(--subtle); margin: 3px 0 -12px; }
+.account-box .account-note { margin: 20px 0 0; border-top: 1px solid #dde3dd; padding-top: 16px; font-size: 13px; }
+.account-note strong { display: block; color: #1c3629; margin-bottom: 3px; }
+.account-box [role=alert] { color: #922d22; padding: 11px 13px; margin-top: 14px; background: #fff3ee; border-left: 3px solid #a03b30; }
+@media (max-width: 500px) {
+  .account-page { background: white; align-items: start; padding: 26px 23px 34px; }
+  .account-box { border: 0; padding: 0; }
+  .account-box a.account-brand { margin-bottom: 34px; }
+}

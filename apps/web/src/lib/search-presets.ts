@@ -1,4 +1,5 @@
 export type SearchPresetValues = {
+  categoryName?: string;
   balanceCategories?: string;
   sellerScoreOperator?: string;
   minimumSellerScore?: string;
@@ -24,6 +25,10 @@ export type SearchPresetValues = {
 };
 
 export type SearchPreset = { name: string; values: SearchPresetValues };
+
+export function scopedKey(key: string, accountId?: string) {
+  return accountId ? key + ":" + encodeURIComponent(accountId) : key;
+}
 
 const storageKey = "hunt.search-presets.v1";
 const valueKeys = [
@@ -55,10 +60,10 @@ function getStorage(storage?: Storage): Storage | null {
   }
 }
 
-function normalizePresetValues(value: unknown): SearchPresetValues | null {
+export function normalizePresetValues(value: unknown): SearchPresetValues | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  const extraKeys = ["itemCondition", "sellerScoreOperator", "balanceCategories", "minimumSellerScore", "brandFilter", "sellerInclusions", "brandInclusions", "brandExclusions"];
+  const extraKeys = ["categoryName", "itemCondition", "sellerScoreOperator", "balanceCategories", "minimumSellerScore", "brandFilter", "sellerInclusions", "brandInclusions", "brandExclusions"];
   if (extraKeys.some(key => key in record && (typeof record[key] !== "string" || (record[key] as string).length > 25500))) return null;
   if ("sellerScoreOperator" in record && !["gte", "lte", "gt", "lt"].includes(record.sellerScoreOperator as string)) return null;
   if ("balanceCategories" in record && !["true", "false"].includes(record.balanceCategories as string)) return null;
@@ -97,11 +102,11 @@ function isPreset(value: unknown): value is SearchPreset {
     && normalizePresetValues(record.values) !== null;
 }
 
-export function readSearchPresets(storage?: Storage): SearchPreset[] {
+export function readSearchPresets(storage?: Storage, accountId?: string): SearchPreset[] {
   try {
     const target = getStorage(storage);
     if (!target) return [];
-    const parsed: unknown = JSON.parse(target.getItem(storageKey) ?? "[]");
+    const parsed: unknown = JSON.parse(target.getItem(scopedKey(storageKey, accountId)) ?? "[]");
     if (!Array.isArray(parsed)) return [];
     const names = new Set<string>();
     return parsed.filter(isPreset).map((preset) => ({
@@ -122,12 +127,13 @@ export function saveSearchPreset(
   name: string,
   values: SearchPresetValues,
   storage?: Storage,
+  accountId?: string,
 ): SearchPreset[] | null {
   const normalizedName = name.trim();
   if (!normalizedName || normalizedName.length > 40 || !normalizePresetValues(values)) return null;
   const target = getStorage(storage);
   if (!target) return null;
-  const presets = readSearchPresets(target);
+  const presets = readSearchPresets(target, accountId);
   const existingIndex = presets.findIndex((preset) => preset.name.toLowerCase() === normalizedName.toLowerCase());
   const nextPreset = { name: normalizedName, values: { ...values } };
   if (existingIndex >= 0) {
@@ -137,20 +143,20 @@ export function saveSearchPreset(
     presets.push(nextPreset);
   }
   try {
-    target.setItem(storageKey, JSON.stringify(presets));
+    target.setItem(scopedKey(storageKey, accountId), JSON.stringify(presets));
     return presets;
   } catch {
     return null;
   }
 }
 
-export function deleteSearchPreset(name: string, storage?: Storage): SearchPreset[] {
+export function deleteSearchPreset(name: string, storage?: Storage, accountId?: string): SearchPreset[] {
   const target = getStorage(storage);
-  const remaining = (target ? readSearchPresets(target) : []).filter((preset) => preset.name !== name);
+  const remaining = (target ? readSearchPresets(target, accountId) : []).filter((preset) => preset.name !== name);
   try {
-    target?.setItem(storageKey, JSON.stringify(remaining));
+    target?.setItem(scopedKey(storageKey, accountId), JSON.stringify(remaining));
   } catch {
-    return target ? readSearchPresets(target) : [];
+    return target ? readSearchPresets(target, accountId) : [];
   }
   return remaining;
 }

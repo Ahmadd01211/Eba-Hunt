@@ -19,7 +19,8 @@ async function readResponse<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-export async function createSearch(input: SearchRequest, key: string): Promise<JobView> {
+export async function createSearch(input: SearchRequest, key: string, sample = false): Promise<JobView> {
+  if (sample) return (await import("./sample-search")).createSample(input);
   const response = await fetch("/api/searches", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": key },
@@ -29,12 +30,18 @@ export async function createSearch(input: SearchRequest, key: string): Promise<J
   return readResponse<JobView>(response);
 }
 
-export async function getSearch(id: string): Promise<JobView> {
+export async function getSearch(id: string, sample = false): Promise<JobView> {
+  if (sample) {
+    const saved = (await import("./sample-search")).readSample(id);
+    if (!saved) throw new ApiError("Sample search unavailable.", 404);
+    return saved;
+  }
   const response = await fetch(`/api/searches/${encodeURIComponent(id)}`, { cache: "no-store" });
   return readResponse<JobView>(response);
 }
 
-export async function getCategories(marketplace: string): Promise<CategoryNode[]> {
+export async function getCategories(marketplace: string, sample = false): Promise<CategoryNode[]> {
+  if (sample) return (await import("./sample-search")).sampleCategories;
   const response = await fetch(`/api/categories?marketplace=${encodeURIComponent(marketplace)}`, {
     cache: "no-store",
   });

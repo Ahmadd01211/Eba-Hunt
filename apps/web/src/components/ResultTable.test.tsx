@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -45,7 +45,8 @@ describe("ResultTable evidence labels", () => {
   it("renders_partial_as_at_least", () => {
     render(<ResultTable results={[makeResult(27)]} />);
 
-    expect(screen.getByText("Verified match")).toBeInTheDocument();
+    expect(screen.getAllByText("Match")[0]).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: /Vintage collectible/}));
     expect(screen.getByText("At least 27 observed · incomplete total")).toBeInTheDocument();
     expect(screen.queryByText("27 total")).not.toBeInTheDocument();
   });
@@ -59,6 +60,7 @@ describe("ResultTable evidence labels", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", {name: /Vintage collectible/}));
     expect(screen.getByText("Unavailable")).toBeInTheDocument();
     expect(screen.queryByText("0 units")).not.toBeInTheDocument();
   });
@@ -66,8 +68,8 @@ describe("ResultTable evidence labels", () => {
   it("shows_the_estimated_delivery_window_returned_by_browse", () => {
     render(<ResultTable results={[makeResult(27)]} />);
 
-    expect(screen.getByText("Estimated delivery")).toBeInTheDocument();
-    expect(screen.getByText("2026-12-03 to 2026-12-07")).toBeInTheDocument();
+    expect(screen.getByText("Est. delivery")).toBeInTheDocument();
+    expect(screen.getByText("Dec 3–7")).toBeInTheDocument();
   });
 
   it("explains_when_a_listing_has_no_estimated_delivery_window", () => {
@@ -81,15 +83,17 @@ describe("ResultTable evidence labels", () => {
 
     render(<ResultTable results={[unavailable]} />);
 
-    expect(screen.getByText("Estimated delivery end unavailable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: /Vintage collectible/}));
+    expect(screen.getAllByText("Estimated delivery end unavailable")[0]).toBeInTheDocument();
   });
 
   it("separates_filter_and_total_verification", () => {
     render(<ResultTable results={[makeResult(27)]} />);
 
-    expect(screen.getByText("Filter decision")).toBeInTheDocument();
+    expect(screen.getByText("Status")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: /Vintage collectible/}));
     expect(screen.getByText("Sales total coverage")).toBeInTheDocument();
-    expect(screen.getByText("Verified match")).toBeInTheDocument();
+    expect(screen.getAllByText("Match")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Incomplete total", { exact: false }).length).toBeGreaterThan(0);
   });
 
@@ -104,6 +108,7 @@ describe("ResultTable evidence labels", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", {name: /Vintage collectible/}));
     expect(screen.getByText("Pagination unavailable")).toBeInTheDocument();
     expect(screen.getByText("History unavailable")).toBeInTheDocument();
   });
@@ -118,7 +123,7 @@ describe("ResultTable sorting", () => {
   ];
 
   function productTitles() {
-    return within(screen.getByRole("table")).getAllByRole("link").map((link) => link.textContent);
+    return within(screen.getByRole("table")).getAllByRole("button").map((link) => link.textContent);
   }
 
   it("keeps discovery order by default", () => {
@@ -152,6 +157,7 @@ describe("ResultTable sorting", () => {
     await user.selectOptions(screen.getByLabelText("Sort results"), "sales-descending");
 
     expect(productTitles()).toEqual(["Lowest price", "First discovered", "Same price second", "Unknown price"]);
+    fireEvent.click(screen.getByRole("button", {name: /Lowest price/}));
     expect(screen.getByText("At least 100 observed · incomplete total")).toBeInTheDocument();
     expect(screen.queryByText("100 total")).not.toBeInTheDocument();
   });
@@ -173,18 +179,20 @@ describe("Browse research workspace",()=>{
     render(<ResultTable results={[result]}/>);
     expect(screen.queryByText("Sales total coverage")).not.toBeInTheDocument();
     expect(screen.queryByRole("option",{name:/Observed sales/})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: /Vintage collectible/}));
     expect(screen.getByText("Brand: Example Brand")).toBeInTheDocument();
-    expect(screen.getByText(/Seller: trusted-shop/)).toHaveTextContent("Feedback 150");
+    expect(screen.getAllByText("trusted-shop")[0]).toBeVisible();
+    expect(screen.getAllByText("150 feedback")[0]).toBeVisible();
   });
   it("filters displayed groups without changing source results",async()=>{
     const match=makeResult(10,{itemId:"1",title:"Matching product"});
     const review=makeResult(null,{itemId:"2",title:"Review product"});review.decision="unverified";review.conditions=[{name:"brand",state:"unresolved",reason:"missing_brand"}];
     const user=userEvent.setup();render(<ResultTable results={[match,review]}/>);
     await user.click(screen.getByRole("button",{name:/^Needs review/}));
-    expect(screen.getByRole("link",{name:"Review product"})).toBeInTheDocument();
-    expect(screen.queryByRole("link",{name:"Matching product"})).not.toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Review product"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Matching product"})).not.toBeInTheDocument();
     await user.click(screen.getByRole("button",{name:/All products/}));
-    expect(screen.getByRole("link",{name:"Matching product"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Matching product"})).toBeInTheDocument();
   });
 });
 
@@ -199,7 +207,7 @@ it("groups catalog offers and opens offers from a previous search", async () => 
   render(<ResultTable results={[current, duplicate]} relatedOffers={[previous]} />);
 
   expect(screen.getAllByRole("row")).toHaveLength(2);
-  await userEvent.click(screen.getByText("3 offers found"));
+  await userEvent.click(screen.getByText("3 offers"));
   expect(screen.getByRole("link", { name: "Item 333333333333" })).toHaveAttribute(
     "href", previous.listing.url,
   );
@@ -220,7 +228,7 @@ it("loads saved offers for multiple products in one read-only request", async ()
   vi.stubGlobal("fetch", fetchOffers);
   try {
     render(<ResultTable results={[first, second]} searchId="saved-search" />);
-    await screen.findByText("2 offers found");
+    await screen.findByText("2 offers");
     expect(fetchOffers).toHaveBeenCalledExactlyOnceWith(
       "/api/searches/saved-search/offers", expect.objectContaining({ cache: "no-store" }),
     );
@@ -242,11 +250,30 @@ it("shows only catalog-identified new matches in the New products view", async (
   />);
 
   expect(screen.getByText("2 of 3 listings have a catalog identifier")).toBeInTheDocument();
+  await userEvent.click(screen.getByText("More"));
   await userEvent.click(screen.getByRole("button", { name: /^New products/ }));
   expect(screen.getByText("New catalog camera")).toBeInTheDocument();
   expect(screen.queryByText("Previously seen camera")).not.toBeInTheDocument();
   expect(screen.queryByText("Camera without catalog ID")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByText("More"));
   await userEvent.click(screen.getByRole("button", { name: /^New offers/ }));
   expect(screen.getByText("Previously seen camera")).toBeInTheDocument();
   expect(screen.queryByText("New catalog camera")).not.toBeInTheDocument();
+});
+
+it("distinguishes unavailable shipping from zero and expands the selected row by keyboard", async () => {
+  const first = makeResult(0, { itemId: "1", title: "Free delivery", complete: true });
+  const second = makeResult(null, { itemId: "2", title: "Unknown delivery" });
+  second.listing.shipping = null;
+  second.listing.attributes = { model: "Camera Z" };
+  render(<ResultTable results={[first, second]} />);
+  expect(screen.getByText("Free shipping")).toBeVisible();
+  expect(screen.getByText("Shipping unavailable")).toBeVisible();
+  expect(screen.queryByText("Model: Camera Z")).toBeNull();
+  const button = screen.getByRole("button", { name: "Unknown delivery" });
+  button.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("Model: Camera Z")).toBeVisible();
+  expect(screen.getByRole("link", { name: /View item/ })).toHaveAttribute("href", second.listing.url);
 });
