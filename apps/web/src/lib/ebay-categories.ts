@@ -32,6 +32,9 @@ function newRedisClient(url: string) {
 
 function quotaFailure(error: unknown, fallback: string) {
   const message = error instanceof Error ? error.message : "";
+  if (/ENOTFOUND|EAI_AGAIN/i.test(message)) return new EbayError(503, "category_redis_dns");
+  if (/ECONNREFUSED/i.test(message)) return new EbayError(503, "category_redis_refused");
+  if (/timeout|ETIMEDOUT/i.test(message)) return new EbayError(503, "category_redis_timeout");
   if (/WRONGPASS|NOAUTH|invalid password|authentication failed/i.test(message)) return new EbayError(503, "category_redis_auth");
   if (/NOPERM|READONLY/i.test(message)) return new EbayError(503, "category_redis_permissions");
   if (/max requests|limit exceeded|quota exceeded|request limit/i.test(message)) return new EbayError(503, "category_redis_limit");
@@ -41,7 +44,38 @@ function quotaFailure(error: unknown, fallback: string) {
 
 let redisConnection: Promise<ReturnType<typeof newRedisClient>> | undefined;
 
+function upstashRest(url: string, token: string) {
+  if (!/^https:\/\/[a-z0-9-]+\.upstash\.io\/?$/i.test(url) || !token) {
+    throw new EbayError(503, "category_redis_url_invalid");
+  }
+  async function command<T>(args: (number | string)[]): Promise<T> {
+    const response = await fetch(url, {
+      method: "POST", cache: "no-store", redirect: "error",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify(args), signal: AbortSignal.timeout(6000),
+    }).catch(() => { throw new EbayError(503, "category_redis_connection"); });
+    if (response.status === 401 || response.status === 403) throw new EbayError(503, "category_redis_auth");
+    if (response.status === 429) throw new EbayError(503, "category_redis_limit");
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || typeof data !== "object" || data.error || !("result" in data)) {
+      throw quotaFailure(new Error(String(data?.error)), "category_redis_command");
+    }
+    return data.result;
+  }
+  return {
+    get: (key: string) => command<string | null>(["GET", key]),
+    mGet: (keys: string[]) => command<(string | null)[]>(["MGET", ...keys]),
+    set: (key: string, value: string, opts: { NX?: boolean; EX: number }) =>
+      command<string | null>(["SET", key, value, "EX", opts.EX, ...(opts.NX ? ["NX"] : [])]),
+    eval: (script: string, opts: { keys: string[]; arguments: string[] }) =>
+      command<unknown>(["EVAL", script, opts.keys.length, ...opts.keys, ...opts.arguments]),
+  };
+}
+
 export function getRedis() {
+  const endpoint = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (endpoint && token) return Promise.resolve(upstashRest(endpoint, token));
   if (!redisConnection) {
     const url = process.env.HUNT_REDIS_URL?.trim().replace(/^(['"])(.*)\1$/, "$2");
     if (!url) throw new EbayError(503, "category_provider_unconfigured");

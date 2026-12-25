@@ -8,6 +8,9 @@ import type { CategoryNode, JobView, SearchRequest } from "@/lib/api-types";
 import { saveSearchPreset, type SearchPresetValues } from "@/lib/search-presets";
 
 const redisMessages = new Map([
+  ["category_redis_dns", "Hunt couldn’t resolve the Redis hostname."],
+  ["category_redis_refused", "The Redis server refused the connection."],
+  ["category_redis_timeout", "The Redis connection timed out."],
   ["category_redis_url_invalid", "The server’s Redis URL is invalid."],
   ["category_redis_auth", "Redis rejected Hunt’s credentials."],
   ["category_redis_permissions", "Hunt needs permission to update Redis request limits."],

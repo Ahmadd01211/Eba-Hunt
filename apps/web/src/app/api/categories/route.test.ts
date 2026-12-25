@@ -11,6 +11,7 @@ it("reports a malformed Redis connection without exposing credentials or contact
   vi.stubEnv("HUNT_DEMO_MODE", "false");
   vi.stubEnv("EBAY_CLIENT_ID", "fixture");
   vi.stubEnv("EBAY_CLIENT_SECRET", "fixture");
+  vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
   vi.stubEnv("HUNT_REDIS_URL", "https://example.invalid/private");
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
