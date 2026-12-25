@@ -68,5 +68,22 @@ export async function reserveEbayQuota(account: string | null) {
 
 export async function loadEbayCategories(marketplace: string, headers: Headers) {
   const account = await currentAccount(headers);
-  return getEbayClient().categories(marketplace, () => reserveEbayQuota(account));
+  const client = getEbayClient();
+  try {
+    return await client.categories(marketplace, async () => {
+      try {
+        await reserveEbayQuota(account);
+      } catch (error) {
+        if (error instanceof EbayError) throw error;
+        throw new EbayError(503, "category_quota_unavailable");
+      }
+    });
+  } catch (error) {
+    if (error instanceof EbayError) throw error;
+    if (error instanceof SyntaxError) throw new EbayError(502, "category_response_invalid");
+    if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)) {
+      throw new EbayError(504, "category_provider_timeout");
+    }
+    throw new EbayError(503, "category_network_unavailable");
+  }
 }

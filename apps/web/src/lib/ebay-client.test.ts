@@ -60,3 +60,19 @@ test("rejects oversized or injected Browse options before consuming quota", asyn
   expect(reserve).not.toHaveBeenCalled();
   expect(transport).not.toHaveBeenCalled();
 });
+
+test("reuses compact public taxonomy by marketplace without caching quota errors", async () => {
+  const leaf = { category: { categoryId: "1", categoryName: "Books" }, leafCategoryTreeNode: true };
+  const transport = vi.fn<typeof fetch>(async url => {
+    if (String(url).includes("oauth2")) return Response.json({ access_token: "token", expires_in: 7200 });
+    if (String(url).includes("get_default")) return Response.json({ categoryTreeId: "0" });
+    return Response.json({ rootCategoryNode: { childCategoryTreeNodes: [{ ...leaf, categoryTreeNodeLevel: 1 }] } });
+  });
+  const client = createEbayClient("id", "secret", transport);
+  const reserve = vi.fn(async () => {});
+  await expect(client.categories("EBAY_US", reserve)).resolves.toEqual([leaf]);
+  await client.categories("EBAY_US", reserve);
+  expect(transport).toHaveBeenCalledTimes(3);
+  await client.categories("EBAY_GB", reserve);
+  expect(transport).toHaveBeenCalledTimes(5);
+});

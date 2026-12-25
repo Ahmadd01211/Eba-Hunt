@@ -1,3 +1,20 @@
+import type { CategoryNode } from "./api-types";
+
+function compactCategories(nodes: unknown[]): CategoryNode[] {
+  return nodes.map(value => {
+    const node = value as Partial<CategoryNode> | null;
+    const category = node?.category;
+    if (typeof category?.categoryId !== "string" || typeof category.categoryName !== "string") {
+      throw new EbayError(502, "category_tree_invalid");
+    }
+    const result: CategoryNode = { category: { categoryId: category.categoryId, categoryName: category.categoryName } };
+    if (node?.leafCategoryTreeNode) result.leafCategoryTreeNode = true;
+    else if (Array.isArray(node?.childCategoryTreeNodes)) result.childCategoryTreeNodes = compactCategories(node.childCategoryTreeNodes);
+    else throw new EbayError(502, "category_tree_invalid");
+    return result;
+  });
+}
+
 const origin = "https://api.ebay.com";
 const taxonomy = "/commerce/taxonomy/v1";
 
@@ -47,14 +64,15 @@ export class EbayError extends Error {
 export function createEbayClient(clientId: string, secret: string, transport = fetch) {
   let token: { value: string; expires: number } | undefined;
   let pending: Promise<string> | undefined;
+  const trees = new Map<string, { nodes: CategoryNode[]; expires: number }>();
 
-  async function request(path: string, reserve: Reserve, init: RequestInit) {
+  async function request(path: string, reserve: Reserve, init: RequestInit, timeout = 10_000) {
     const remaining = await reserve();
     const response = await transport(origin + path, {
       ...init,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(Math.min(10_000, remaining ?? 10_000)),
+      signal: AbortSignal.timeout(Math.min(timeout, remaining ?? timeout)),
     });
     if (response.status === 429) throw new EbayError(429, "eBay request allowance reached.");
     if (!response.ok) throw new EbayError(503, "category_provider_unavailable", response.status >= 500 || response.status === 408);
@@ -174,6 +192,8 @@ export function createEbayClient(clientId: string, secret: string, transport = f
     },
 
     async categories(marketplace: string, reserve: () => Promise<void>) {
+      const cached = trees.get(marketplace);
+      if (cached && cached.expires > Date.now()) return cached.nodes;
       const init = { headers: { Authorization: "Bearer " + await getToken(reserve) } };
       const tree = await request(
         taxonomy + "/get_default_category_tree_id?marketplace_id=" + encodeURIComponent(marketplace),
@@ -182,10 +202,16 @@ export function createEbayClient(clientId: string, secret: string, transport = f
       if (typeof tree?.categoryTreeId !== "string" || !/^\d+$/.test(tree.categoryTreeId)) {
         throw new EbayError(502, "category_tree_invalid");
       }
-      const result = await request(taxonomy + "/category_tree/" + tree.categoryTreeId, reserve, init);
+      const result = await request(taxonomy + "/category_tree/" + tree.categoryTreeId, reserve, {
+        headers: { ...init.headers, "Accept-Encoding": "gzip" },
+      }, 25_000);
       const children: unknown = result?.rootCategoryNode?.childCategoryTreeNodes;
       if (!Array.isArray(children)) throw new EbayError(502, "category_tree_invalid");
-      return children.filter((node) => node && typeof node === "object" && !Array.isArray(node));
+      const nodes = compactCategories(children);
+      if (nodes.length && countries.has(marketplace)) {
+        trees.set(marketplace, { nodes, expires: Date.now() + 3600_000 });
+      }
+      return nodes;
     },
   };
 }

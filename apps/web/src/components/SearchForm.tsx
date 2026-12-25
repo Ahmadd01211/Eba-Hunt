@@ -64,6 +64,16 @@ export function SearchForm({ onCreated, initial, onClose, accountId, sample = fa
         setCategoryError("The eBay request allowance has been reached. Try again later.");
       else if (caught instanceof ApiError && caught.message === "category_provider_unconfigured")
         setCategoryError("Category search is missing its server configuration.");
+      else if (caught instanceof ApiError && caught.message === "category_quota_unavailable")
+        setCategoryError("Hunt couldn’t connect to its request limit service. Check the Redis connection.");
+      else if (caught instanceof ApiError && caught.message === "category_provider_timeout")
+        setCategoryError("eBay took too long to respond. Try again shortly.");
+      else if (caught instanceof ApiError && caught.message === "category_network_unavailable")
+        setCategoryError("Hunt couldn’t reach eBay. Try again shortly.");
+      else if (caught instanceof ApiError && ["category_response_invalid", "category_tree_invalid"].includes(caught.message))
+        setCategoryError("eBay returned an unreadable category list. Try again shortly.");
+      else if (caught instanceof ApiError && caught.message === "category_provider_unavailable")
+        setCategoryError("eBay couldn’t fulfill the category request. Check the eBay integration.");
       else setCategoryError("Categories could not be loaded. Try again shortly.");
     });
     return () => { active = false; };
@@ -169,7 +179,7 @@ export function SearchForm({ onCreated, initial, onClose, accountId, sample = fa
       <CategoryPicker key={pickerVersion} allowParent={balanced} nodes={categories} value={v.categoryId}
         unavailable={!!categoryError || expired} invalid={error?.field === "categoryId"}
         onChange={(categoryId, categoryName = "") => update({ categoryId, categoryName })} />
-      {categoryError && <div role="alert" className="form-error">{categoryError}
+      {categoryError && <div role="alert" className="form-error">{categoryError}{" "}
         <button type="button" onClick={() => retry(value => value + 1)}>Retry categories</button>
       </div>}
       <div className="pair">
