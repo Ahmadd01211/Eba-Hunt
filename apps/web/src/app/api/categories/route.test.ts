@@ -1,4 +1,4 @@
-﻿// @vitest-environment node
+// @vitest-environment node
 import { expect, it, vi, afterEach } from "vitest";
 import { GET } from "./route";
 
@@ -16,6 +16,6 @@ it("reports a malformed Redis connection without exposing credentials or contact
   vi.stubGlobal("fetch", fetch);
   const response = await request();
   expect(response.status).toBe(503);
-  expect(await response.json()).toEqual({ detail: "category_quota_unavailable" });
+  expect(await response.json()).toEqual({ detail: "category_redis_url_invalid" });
   expect(fetch).not.toHaveBeenCalled();
 });

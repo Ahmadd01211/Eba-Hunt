@@ -2,6 +2,7 @@ import "server-only";
 
 import { currentAccount } from "./account";
 import { createClient } from "redis";
+import { isIP } from "node:net";
 import { createEbayClient, EbayError } from "./ebay-client";
 
 const reserveScript = `
@@ -15,27 +16,49 @@ return 0
 `;
 
 function newRedisClient(url: string) {
+  const { protocol, hostname } = new URL(url);
+  if (!hostname || !["redis:", "rediss:"].includes(protocol)) throw new TypeError();
+  const socket = { connectTimeout: 6000, reconnectStrategy: false as const };
   return createClient({
     url,
+    RESP: 2,
+    maintNotifications: "disabled",
     disableOfflineQueue: true,
-    socket: { connectTimeout: 3000, reconnectStrategy: false },
+    socket: protocol === "rediss:" && !isIP(hostname.replace(/^\[|\]$/g, ""))
+      ? { ...socket, tls: true, servername: hostname }
+      : socket,
   });
+}
+
+function quotaFailure(error: unknown, fallback: string) {
+  const message = error instanceof Error ? error.message : "";
+  if (/WRONGPASS|NOAUTH|invalid password|authentication failed/i.test(message)) return new EbayError(503, "category_redis_auth");
+  if (/NOPERM|READONLY/i.test(message)) return new EbayError(503, "category_redis_permissions");
+  if (/max requests|limit exceeded|quota exceeded|request limit/i.test(message)) return new EbayError(503, "category_redis_limit");
+  if (/TLS|SSL|certificate/i.test(message)) return new EbayError(503, "category_redis_tls");
+  return new EbayError(503, fallback);
 }
 
 let redisConnection: Promise<ReturnType<typeof newRedisClient>> | undefined;
 
 export function getRedis() {
   if (!redisConnection) {
-    const url = process.env.HUNT_REDIS_URL;
+    const url = process.env.HUNT_REDIS_URL?.trim().replace(/^(['"])(.*)\1$/, "$2");
     if (!url) throw new EbayError(503, "category_provider_unconfigured");
-    const client = newRedisClient(url);
-    client.on("error", () => {});
-    const connection = client.connect().then(() => client);
+    let client: ReturnType<typeof newRedisClient>;
+    try {
+      client = newRedisClient(url);
+    } catch {
+      throw new EbayError(503, "category_redis_url_invalid");
+    }
+    const connection = Promise.resolve().then(() => client.connect()).then(() => client)
+      .catch(error => { throw quotaFailure(error, "category_redis_connection"); });
     redisConnection = connection;
     const clearConnection = () => {
       if (redisConnection === connection) redisConnection = undefined;
     };
     client.on("error", clearConnection);
+    client.on("end", clearConnection);
     void connection.catch(clearConnection);
   }
   return redisConnection;
@@ -75,7 +98,7 @@ export async function loadEbayCategories(marketplace: string, headers: Headers) 
         await reserveEbayQuota(account);
       } catch (error) {
         if (error instanceof EbayError) throw error;
-        throw new EbayError(503, "category_quota_unavailable");
+        throw quotaFailure(error, "category_redis_command");
       }
     });
   } catch (error) {

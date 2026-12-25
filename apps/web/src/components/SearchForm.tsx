@@ -7,6 +7,16 @@ import { ApiError, createSearch, getCategories } from "@/lib/api";
 import type { CategoryNode, JobView, SearchRequest } from "@/lib/api-types";
 import { saveSearchPreset, type SearchPresetValues } from "@/lib/search-presets";
 
+const redisMessages = new Map([
+  ["category_redis_url_invalid", "The server’s Redis URL is invalid."],
+  ["category_redis_auth", "Redis rejected Hunt’s credentials."],
+  ["category_redis_permissions", "Hunt needs permission to update Redis request limits."],
+  ["category_redis_limit", "Redis has reached its usage limit."],
+  ["category_redis_tls", "Hunt couldn’t establish a secure Redis connection."],
+  ["category_redis_connection", "Hunt couldn’t connect to Redis."],
+  ["category_redis_command", "Redis couldn’t update the eBay request counters."],
+]);
+
 const defaults = {
   itemCondition: "any", sellerScoreOperator: "gte", balanceCategories: "false",
   minimumSellerScore: "", brandFilter: "any", sellerInclusions: "", brandInclusions: "",
@@ -64,8 +74,8 @@ export function SearchForm({ onCreated, initial, onClose, accountId, sample = fa
         setCategoryError("The eBay request allowance has been reached. Try again later.");
       else if (caught instanceof ApiError && caught.message === "category_provider_unconfigured")
         setCategoryError("Category search is missing its server configuration.");
-      else if (caught instanceof ApiError && caught.message === "category_quota_unavailable")
-        setCategoryError("Hunt couldn’t connect to its request limit service. Check the Redis connection.");
+      else if (caught instanceof ApiError && redisMessages.has(caught.message))
+        setCategoryError(redisMessages.get(caught.message)!);
       else if (caught instanceof ApiError && caught.message === "category_provider_timeout")
         setCategoryError("eBay took too long to respond. Try again shortly.");
       else if (caught instanceof ApiError && caught.message === "category_network_unavailable")
