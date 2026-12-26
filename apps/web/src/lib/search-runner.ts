@@ -1,11 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Client } from "pg";
 import type { components } from "./api-types.generated";
-import { evaluateBrowseListing } from "./browse-result";
+import { evaluateBrowseListing, evaluateListing } from "./browse-result";
 import { EbayError, type createEbayClient } from "./ebay-client";
 import { historyConditions } from "./history-evidence";
 import { parseSearchRequest, SearchInputError } from "./search-input";
-import { claimSearch, finishSearch, reserveSearchCall, saveBrowseCursor, saveSearchResult, type BrowseCursor } from "./search-lease";
+import { claimSearch, finishSearch, reserveSearchCall, saveBrowseCursor, saveSearchResult, seedMatches, type BrowseCursor } from "./search-lease";
 
 type ClientMethods = ReturnType<typeof createEbayClient>;
 type Provider = Pick<ClientMethods, "searchCategory"> & Partial<Pick<ClientMethods, "leafCategories" | "itemDetails">>;
@@ -75,6 +75,7 @@ export async function runBrowseSearch(
   const market = { marketplace: search.marketplace, destinationZip: search.destination_zip };
   const existing = await db.query<{ item_id: string }>("SELECT item_id FROM job_results WHERE job_id = $1", [id]);
   const seen = new Set(existing.rows.map((row) => row.item_id));
+  const cached = new Set<string>();
   let reason = job.browse_cursor?.reason ?? null;
   const reserve = async () => {
     remainingTime(job.deadline_at);
@@ -94,6 +95,35 @@ export async function runBrowseSearch(
   };
   try {
     remainingTime(job.deadline_at);
+    // Sales evidence belongs to a specific search window. Always fetch it live.
+    if (!job.browse_cursor && !seen.size && !wantsHistory) {
+      const candidates = await db.query<{ listing: components["schemas"]["Listing"]; observed: string }>(`
+        SELECT listing_json - '_category' - '_leaf' AS listing, observed_at::text AS observed
+        FROM marketplace_offers
+        WHERE marketplace = $1 AND destination_zip = $2
+          AND observed_at BETWEEN statement_timestamp() - interval '1 hour' AND statement_timestamp()
+          AND (listing_json ->> '_leaf' = $3 OR listing_json ->> '_category' = $3)
+          AND listing_json ->> 'currency' = $4
+        ORDER BY CASE WHEN $5::boolean THEN row_number() OVER (
+          PARTITION BY listing_json ->> '_leaf' ORDER BY observed_at DESC, item_id) END,
+          observed_at DESC, item_id
+        LIMIT 2000
+      `, [search.marketplace, search.destination_zip, search.category_id, search.currency, search.balance_categories]);
+      const matches = [];
+      for (const { listing, observed } of candidates.rows) {
+        const result = evaluateListing(listing, search);
+        if (result.decision !== "verified_match") continue;
+        matches.push({ result, observed });
+        cached.add(listing.item_id);
+        seen.add(listing.item_id);
+        if (seen.size === search.candidate_depth) break;
+      }
+      remainingTime(job.deadline_at);
+      if (matches.length && !await seedMatches(db, lease, matches)) return false;
+    }
+    if (seen.size >= search.candidate_depth && !job.browse_cursor) {
+      return finishSearch(db, lease, "partial", "candidate_depth_reached");
+    }
     let ebay: Provider;
     try {
       ebay = typeof source === "function" ? source() : source;
@@ -133,7 +163,8 @@ export async function runBrowseSearch(
           reason ??= "discovery_unavailable";
           continue;
         }
-        if (seen.has(result.listing.item_id)) continue;
+        const refresh = cached.delete(result.listing.item_id);
+        if (!refresh && seen.has(result.listing.item_id)) continue;
         let stop: SearchStop | undefined;
         if (itemDetails && result.decision !== "rejected" &&
             result.conditions.some(({ name, state }) => name !== "sales" && state === "unresolved") &&
@@ -170,7 +201,7 @@ export async function runBrowseSearch(
           result.decision = result.conditions.some(({ state }) => state === "fail") ? "rejected"
             : result.conditions.some(({ state }) => state === "unresolved") ? "unverified" : "verified_match";
         }
-        if (!await saveSearchResult(db, lease, result, observedAt)) return false;
+        if (!await saveSearchResult(db, lease, result, observedAt, cursor.category, refresh)) return false;
         seen.add(result.listing.item_id);
         if (stop) throw stop;
         if (seen.size >= search.candidate_depth) {

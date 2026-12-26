@@ -40,7 +40,7 @@ export async function readOwnedSearch(id: string, account: string | null) {
     ), related AS (
       SELECT DISTINCT ON (p.item_id) p.*
       FROM previous_results p
-      WHERE p.updated_at >= now() - ($3::integer * interval '1 hour')
+      WHERE p.updated_at >= now() - (least($3::integer, 6) * interval '1 hour')
         AND p.product IN (SELECT product FROM current_results)
         AND p.item_id NOT IN (SELECT item_id FROM current_results)
       ORDER BY p.item_id, p.updated_at DESC, p.job_id
@@ -65,7 +65,7 @@ export async function readOwnedSearch(id: string, account: string | null) {
             WHERE product IN (SELECT product FROM current_results) ORDER BY product)
         ) END
     ) AS view FROM job j
-  `, [id, account, process.env.HUNT_SAVED_OFFER_MAX_AGE_HOURS ?? "24"]);
+  `, [id, account, process.env.HUNT_SAVED_OFFER_MAX_AGE_HOURS ?? "6"]);
   return result.rows[0]?.view ?? null;
 }
 

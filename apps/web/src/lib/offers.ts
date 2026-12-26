@@ -58,12 +58,12 @@ export async function savedOffers(id: string, account: string | null) {
     product_key: string; listing_json: Listing; destination_zip: string; observed_at: Date;
   }>(`
     SELECT * FROM (
-      SELECT product_key, listing_json, destination_zip, observed_at,
+      SELECT product_key, listing_json - '_leaf' - '_category' AS listing_json, destination_zip, observed_at,
         row_number() OVER (PARTITION BY product_key ORDER BY observed_at DESC, item_id) AS rank
       FROM marketplace_offers WHERE marketplace = $1 AND product_key = ANY($2::text[])
-        AND observed_at >= now() - ($3::integer * interval '1 hour')
+        AND observed_at >= now() - (least($3::integer, 6) * interval '1 hour')
     ) ranked WHERE rank <= 100 ORDER BY product_key, rank
-  `, [search.marketplace, keys, process.env.HUNT_SAVED_OFFER_MAX_AGE_HOURS ?? "24"]);
+  `, [search.marketplace, keys, process.env.HUNT_SAVED_OFFER_MAX_AGE_HOURS ?? "6"]);
   const seen = new Map(Object.entries(result).map(([key, data]) =>
     [key, new Set(data.offers.map((offer) => offer.listing.item_id))]));
   for (const row of rows.rows) {

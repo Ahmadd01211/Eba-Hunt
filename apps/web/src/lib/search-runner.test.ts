@@ -41,6 +41,68 @@ describe.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")("leased search processin
     return (await db.query("SELECT state, lease_owner, matched, unverified, budget_used, truncated, reason_codes FROM jobs WHERE id = $1", [id])).rows[0];
   }
 
+  async function warmCatalog() {
+    await seed();
+    await runBrowseSearch(db, id, {
+      leafCategories, async searchCategory() { return { itemSummaries: [item] }; },
+    }, quota);
+    await db.query("UPDATE jobs SET account_id = 'other' WHERE id = $1", [id]);
+    id = randomUUID();
+  }
+
+  it("rechecks another account's fresh listing without contacting eBay or renewing its age", async () => {
+    await warmCatalog();
+    await db.query("UPDATE marketplace_offers SET observed_at = now() - interval '30 minutes' WHERE item_id = '123456781'");
+    await seed({ ...input, candidate_depth: 1, max_price: "25" });
+    const source = vi.fn(() => empty);
+    await runBrowseSearch(db, id, source, quota);
+    expect(await job()).toMatchObject({ matched: 1, budget_used: 0 });
+    expect(source).not.toHaveBeenCalled();
+    const saved = await db.query(`SELECT result_json, r.updated_at = o.observed_at AS original
+      FROM job_results r JOIN marketplace_offers o USING (item_id) WHERE job_id = $1`, [id]);
+    expect(saved.rows[0].original).toBe(true);
+    expect(saved.rows[0].result_json.conditions).toContainEqual(expect.objectContaining({name: "maximum_price", state: "pass"}));
+  });
+
+  it.each([{ max_price: "15" }, { destination_zip: "90210" }, { category_id: "201" },
+    { item_condition: "new" }, { include_brands: ["Sony"] }])("excludes unsuitable cached listings %o", async filters => {
+    await warmCatalog();
+    await seed({ ...input, ...filters });
+    await runBrowseSearch(db, id, empty, quota);
+    expect(await job()).toMatchObject({ state: "completed", matched: 0, unverified: 0 });
+  });
+
+  it("keeps a partial cache hit while fetching missing items and deduplicating live results", async () => {
+    await warmCatalog();
+    await seed();
+    await runBrowseSearch(db, id, { leafCategories, async searchCategory() {
+      expect((await job()).matched).toBe(1);
+      return { itemSummaries: [item, { ...item, itemId: "v1|123456782|0", itemWebUrl: "https://www.ebay.com/itm/123456782" }] };
+    } }, quota);
+    expect(await job()).toMatchObject({ state: "completed", matched: 2 });
+  });
+
+  it("refreshes expired listings from the provider", async () => {
+    await warmCatalog();
+    await db.query("UPDATE marketplace_offers SET observed_at = now() - interval '2 hours' WHERE item_id = '123456781'");
+    await seed({ ...input, candidate_depth: 1 });
+    await runBrowseSearch(db, id, { leafCategories, async searchCategory() {
+      return { itemSummaries: [{ ...item, title: "Updated" }] };
+    } }, quota);
+    expect((await db.query("SELECT listing_json ->> 'title' AS title FROM marketplace_offers WHERE item_id = '123456781'")).rows[0].title).toBe("Updated");
+  });
+
+  it("replaces a saved match when fresh evidence fails the current price filter", async () => {
+    await warmCatalog();
+    await seed({ ...input, max_price: "25" });
+    await runBrowseSearch(db, id, { leafCategories, async searchCategory() {
+      return { itemSummaries: [{ ...item, price: { value: "30", currency: "USD" } }] };
+    } }, quota);
+    expect(await job()).toMatchObject({ matched: 0 });
+    expect((await db.query("SELECT rejected, evaluated FROM jobs WHERE id = $1", [id])).rows[0])
+      .toMatchObject({ rejected: 1, evaluated: 1 });
+  });
+
   it.each([
     [{ bad: true }, null],
     [input, { categories: [{ category: "200", offset: -1 }], reason: null }],
