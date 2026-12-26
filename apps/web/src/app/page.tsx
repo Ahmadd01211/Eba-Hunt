@@ -5,6 +5,7 @@ import ResearchWorkspace from "@/components/ResearchWorkspace";
 import { AccountError, resolveAccount } from "@/lib/account";
 import { demoModeEnabled } from "@/lib/demo-fixtures";
 import { passwordConfigured } from "@/lib/password-accounts";
+import { isAdmin, recordGoogleAccount } from "@/lib/admin";
 
 async function endSession() {
   "use server";
@@ -29,6 +30,7 @@ export default async function HomePage() {
   const owner = session && "huntAccountId" in session ? session.huntAccountId : null;
   if (!session || typeof owner !== "string" || !/^[a-f0-9]{64}$/.test(owner)) redirect("/login");
   const provider = "huntProvider" in session && session.huntProvider === "credentials" ? "credentials" : "google";
-  return <ResearchWorkspace accountId={owner} email={session.user?.email ?? undefined}
+  if (provider === "google") await recordGoogleAccount(owner);
+  return <ResearchWorkspace accountId={owner} admin={isAdmin(owner)} email={session.user?.email ?? undefined}
     provider={provider} signOutAction={endSession} />;
 }

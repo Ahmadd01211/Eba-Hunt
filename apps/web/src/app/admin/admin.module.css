@@ -1,0 +1,34 @@
+.page,.setup{color:#192d24;min-height:100vh}
+.page header{border-bottom:1px solid #dce3dd}
+.page header div,.page main,.setup{width:min(1100px,92%);margin:auto}
+.page header div,.heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
+.page header div{min-height:68px}
+.page a,.setup a{text-decoration:none;font-weight:600}
+.page a:hover,.setup a:hover{text-decoration:underline}
+.page main{padding:clamp(28px,5vw,64px) 0}
+.heading{margin-bottom:32px}
+.heading a{background:#106149;color:white;border-radius:6px;padding:11px 18px}
+.page h1,.setup h1{font:400 clamp(30px,4vw,40px)/1.2 Georgia,serif;letter-spacing:-1px;margin:0}
+.page p,.page footer,.setup p{color:#51665b;margin:7px 0 0}
+.metrics,.details{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.metrics section,.details section{border:1px solid #dce3dd;border-radius:9px;padding:22px}
+.metrics section{background:#f6f8f5}
+.page h2{font-size:17px;margin:0;font-weight:600}
+.metrics h2{font-size:14px}
+.metrics strong{display:block;font-size:clamp(26px,3vw,36px);letter-spacing:-1px;overflow-wrap:anywhere;margin-top:12px}
+.metrics p,.page footer{font-size:13px}
+.details{grid-template-columns:1fr 1fr;margin:22px 0}
+.bar{display:flex;height:12px;background:#edf1ee;border-radius:3px;overflow:hidden;margin:24px 0}
+.bar span,.details dt:before{background:#106149}
+.bar span:nth-child(2),.details dl div:nth-child(2) dt:before{background:#bc8232}
+.bar span:nth-child(3),.details dl div:nth-child(3) dt:before{background:#859891}
+.details dl{margin:0}
+.details dl div{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid #e2e8e4}
+.details dt:before{content:"";display:inline-block;width:10px;height:10px;margin-right:10px;border-radius:2px}
+.details dd{margin:0;font-weight:600}
+.details small{display:inline-block;text-align:right;width:48px;color:#52665c;font-weight:400}
+.setup{max-width:640px;padding:10vh 0;overflow-wrap:anywhere}
+.setup h1,.setup label{display:block;margin-top:28px}
+.setup input{width:100%;padding:14px;font:13px monospace;border:1px solid #9eafa6;border-radius:6px;margin:8px 0 22px}
+@media(max-width:900px){.metrics{grid-template-columns:1fr 1fr}.details{grid-template-columns:1fr}}
+@media(max-width:540px){.metrics,.details{gap:10px}.metrics section,.details section{padding:14px}.metrics p{font-size:12px}.metrics strong{font-size:24px}}

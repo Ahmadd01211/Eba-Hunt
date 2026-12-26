@@ -13,6 +13,7 @@ import {
 } from "@/lib/search-presets";
 
 type WorkspaceProps = {
+  admin?: boolean;
   accountId?: string;
   email?: string;
   provider?: string;
@@ -63,7 +64,7 @@ export default function ResearchWorkspace(props: WorkspaceProps) {
   return <Workspace key={props.accountId ?? ""} {...props} />;
 }
 
-function Workspace({ accountId, email, provider, signOutAction, sample = false }: WorkspaceProps) {
+function Workspace({ accountId, admin, email, provider, signOutAction, sample = false }: WorkspaceProps) {
   const storageKey = scopedKey("hunt.last-search-id", accountId);
   const filtersKey = scopedKey("hunt.last-filters", accountId);
   const [job, setJob] = useState<JobView>();
@@ -221,6 +222,7 @@ function Workspace({ accountId, email, provider, signOutAction, sample = false }
         {accountOpen && <div>
           {email && <strong>{email}</strong>}
           <p>{method}</p>
+          {admin && !sample && <a href="/admin">Admin dashboard</a>}
           <nav className="mobile-only" aria-label="Workspace navigation">{navigation}</nav>
           {signOutAction && !sample && <form action={signOutAction}><button>Sign out</button></form>}
         </div>}
