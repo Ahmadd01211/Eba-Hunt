@@ -49,7 +49,9 @@ export default async function AdminPage() {
         <div className={styles.metrics}>
           <section><h2>Users</h2><strong>{number.format(stats.users)}</strong><p>{number.format(stats.active)} searched in the last 7 days</p></section>
           <section><h2>Identified products</h2><strong>{number.format(stats.products)}</strong><p>Distinct eBay product IDs and GTINs</p></section>
-          <section><h2>Listings</h2><strong>{number.format(stats.listings)}</strong><p>{number.format(stats.fresh)} observed in the last hour</p></section>
+          <section><h2>Listings</h2><strong>{number.format(stats.listings)}</strong><p>{number.format(stats.fresh)} observed in the last hour</p>
+            <a className={styles.browse} href="/admin/listings">View all listings →</a>
+          </section>
           <section><h2>Searches</h2><strong>{number.format(stats.searches)}</strong><p>Last 24 hours</p></section>
         </div>
         <div className={styles.details}>

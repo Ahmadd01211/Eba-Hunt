@@ -32,3 +32,23 @@
 .setup input{width:100%;padding:14px;font:13px monospace;border:1px solid #9eafa6;border-radius:6px;margin:8px 0 22px}
 @media(max-width:900px){.metrics{grid-template-columns:1fr 1fr}.details{grid-template-columns:1fr}}
 @media(max-width:540px){.metrics,.details{gap:10px}.metrics section,.details section{padding:14px}.metrics p{font-size:12px}.metrics strong{font-size:24px}}
+.browse{display:inline-block;margin-top:14px}
+.filter,.pager,.pager nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.filter{margin:26px 0;gap:10px}
+.filter input{width:min(420px,100%);padding:11px 14px;border:1px solid #aabbb1;border-radius:6px}
+.filter button{background:#106149;color:white;font-weight:600;border:0;border-radius:6px;padding:12px 22px}
+.pager{justify-content:space-between;margin:18px 0}
+.listings{border-collapse:collapse;width:100%;text-align:left;overflow-wrap:anywhere}
+.listings th,.listings td{padding:16px;border-bottom:1px solid #dce3dd}
+.listings th{background:#f6f8f5;color:#41574b}
+.listings th:first-child{width:44%}
+.listings small{display:block;color:#51665b;margin-top:5px;font-size:13px}
+.listings tbody tr:hover{background:#f8faf8}
+@media(max-width:760px){
+.listings,.listings tbody,.listings tr,.listings td{display:block}
+.listings thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.listings tr{border-top:1px solid #dce3dd;padding:14px 0}
+.listings td{padding:4px 0;border:0}
+.listings td[data-label]{display:flex;justify-content:space-between;gap:10px}
+.listings td[data-label]:before{content:attr(data-label);color:#51665b}
+}
