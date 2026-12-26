@@ -70,8 +70,15 @@ export async function saveSearchResult(
       FROM inserted CROSS JOIN locked
       WHERE request_json ->> 'marketplace' IS NOT NULL AND request_json ->> 'destination_zip' IS NOT NULL
       ON CONFLICT (marketplace, item_id) DO UPDATE SET
-        product_key = excluded.product_key, destination_zip = excluded.destination_zip,
-        listing_json = excluded.listing_json, observed_at = excluded.observed_at
+        product_key = CASE WHEN (excluded.listing_json -> 'unresolved_fields') ? 'variant_price'
+          THEN NULL ELSE coalesce(excluded.product_key, marketplace_offers.product_key) END,
+        destination_zip = excluded.destination_zip,
+        listing_json = CASE WHEN excluded.product_key IS NULL AND marketplace_offers.product_key IS NOT NULL
+            AND NOT coalesce((excluded.listing_json -> 'unresolved_fields') ? 'variant_price',false)
+          THEN jsonb_set(excluded.listing_json, '{attributes}',
+            coalesce(excluded.listing_json -> 'attributes','{}'::jsonb) ||
+            jsonb_build_object('product_key',marketplace_offers.product_key))
+          ELSE excluded.listing_json END, observed_at = excluded.observed_at
       WHERE marketplace_offers.observed_at <= excluded.observed_at
     ), decisions AS (
       SELECT existing.result_json ->> 'decision' AS decision

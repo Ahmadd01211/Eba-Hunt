@@ -13,6 +13,17 @@ function string(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+export function productKey(item: Record<string, unknown>) {
+  const productId = string(item.epid);
+  if (productId && /^\d{1,20}$/.test(productId) && /[1-9]/.test(productId)) return "epid:" + productId;
+  const gtin = string(item.gtin);
+  if (gtin && /^(?:\d{8}|\d{12,14})$/.test(gtin) && /[1-9]/.test(gtin) &&
+      [...gtin].reverse().reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) % 10 === 0) {
+    return "gtin:" + gtin.padStart(14, "0");
+  }
+  return null;
+}
+
 export function evaluateBrowseListing(value: unknown, search: Search, conditionFromSearch = true): Result | null {
   const item = object(value);
   const rest = /^v1\|(\d{9,15})\|(\d+)$/.exec(string(item.itemId) ?? "");
@@ -42,15 +53,10 @@ export function evaluateBrowseListing(value: unknown, search: Search, conditionF
   const sellerName = string(seller.username);
   const sellerScore = typeof seller.feedbackScore === "number" && Number.isSafeInteger(seller.feedbackScore)
     && seller.feedbackScore >= 0 ? seller.feedbackScore : null;
-  const productId = string(item.epid);
   const conditionId = string(item.conditionId);
   const attributes: Record<string, string | string[]> = {};
-  const gtin = string(item.gtin);
-  if (!variant && productId && /^\d{1,20}$/.test(productId)) attributes.product_key = "epid:" + productId;
-  else if (!variant && gtin && /^(?:\d{8}|\d{12,14})$/.test(gtin) && /[1-9]/.test(gtin) &&
-      [...gtin].reverse().reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) % 10 === 0) {
-    attributes.product_key = "gtin:" + gtin.padStart(14, "0");
-  }
+  const key = !variant && productKey(item);
+  if (key) attributes.product_key = key;
   if (conditionId) attributes.condition_id = conditionId;
   const aspects = new Map<string, string>();
   for (const entry of Array.isArray(item.localizedAspects) ? item.localizedAspects : []) {

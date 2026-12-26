@@ -21,9 +21,11 @@ export class OfferLimit extends Error {
 async function context(id: string, account: string | null) {
   const query = await database().query<{ request_json: unknown; products: string[] }>(`
     SELECT j.request_json, ARRAY(
-      SELECT DISTINCT r.result_json #>> '{listing,attributes,product_key}'
-      FROM job_results r WHERE r.job_id = j.id
-        AND r.result_json #>> '{listing,attributes,product_key}' IS NOT NULL
+      SELECT DISTINCT coalesce(r.result_json #>> '{listing,attributes,product_key}', o.product_key)
+      FROM job_results r LEFT JOIN marketplace_offers o ON o.item_id = r.item_id
+        AND o.marketplace = j.request_json ->> 'marketplace'
+        AND NOT coalesce((r.result_json #> '{listing,unresolved_fields}') ? 'variant_price',false)
+      WHERE r.job_id = j.id AND coalesce(r.result_json #>> '{listing,attributes,product_key}', o.product_key) IS NOT NULL
       ORDER BY 1
     ) AS products
     FROM jobs j WHERE j.id = $1 AND j.account_id IS NOT DISTINCT FROM $2::text

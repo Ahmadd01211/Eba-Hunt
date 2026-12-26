@@ -27,9 +27,15 @@ export async function readOwnedSearch(id: string, account: string | null) {
     WITH job AS (
       SELECT * FROM jobs WHERE id = $1::uuid AND account_id IS NOT DISTINCT FROM $2::text
     ), current_results AS (
-      SELECT r.*, c.discovery_index,
-        r.result_json #>> '{listing,attributes,product_key}' AS product
+      SELECT r.job_id, r.item_id, r.updated_at, c.discovery_index,
+        CASE WHEN o.product_key IS NOT NULL THEN jsonb_set(r.result_json, '{listing,attributes}',
+          coalesce(r.result_json #> '{listing,attributes}', '{}'::jsonb) || jsonb_build_object('product_key',o.product_key))
+          ELSE r.result_json END AS result_json,
+        coalesce(r.result_json #>> '{listing,attributes,product_key}', o.product_key) AS product
       FROM job_results r JOIN job j ON j.id = r.job_id
+      LEFT JOIN marketplace_offers o ON o.item_id = r.item_id AND o.marketplace = j.request_json ->> 'marketplace'
+        AND r.result_json #>> '{listing,attributes,product_key}' IS NULL
+        AND NOT coalesce((r.result_json #> '{listing,unresolved_fields}') ? 'variant_price',false)
       LEFT JOIN job_candidates c ON c.job_id = r.job_id AND c.item_id = r.item_id
     ), previous_results AS (
       SELECT r.*, old.created_at,

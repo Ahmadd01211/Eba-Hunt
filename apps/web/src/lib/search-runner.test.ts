@@ -92,6 +92,17 @@ describe.skipIf(process.env.HUNT_TEST_POSTGRES !== "1")("leased search processin
     expect((await db.query("SELECT listing_json ->> 'title' AS title FROM marketplace_offers WHERE item_id = '123456781'")).rows[0].title).toBe("Updated");
   });
 
+  it("keeps a recovered catalog key when a newer summary omits it", async () => {
+    await warmCatalog();
+    await db.query("UPDATE marketplace_offers SET product_key='epid:333', observed_at=now()-interval '2 hours' WHERE item_id='123456781'");
+    await seed();
+    await runBrowseSearch(db, id, { leafCategories, async searchCategory() {
+      return { itemSummaries: [{ ...item, title: "Refreshed" }] };
+    } }, quota);
+    expect((await db.query("SELECT product_key, listing_json FROM marketplace_offers WHERE item_id='123456781'")).rows[0])
+      .toMatchObject({product_key:"epid:333", listing_json:{title:"Refreshed",attributes:{product_key:"epid:333"}}});
+  });
+
   it("replaces a saved match when fresh evidence fails the current price filter", async () => {
     await warmCatalog();
     await seed({ ...input, max_price: "25" });

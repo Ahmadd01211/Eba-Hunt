@@ -75,6 +75,9 @@ export function createEbayClient(clientId: string, secret: string, transport = f
       signal: AbortSignal.timeout(Math.min(timeout, remaining ?? timeout)),
     });
     if (response.status === 429) throw new EbayError(429, "eBay request allowance reached.");
+    if (response.status === 404 && path.startsWith(browse + "/item/get_item_by_legacy_id?")) {
+      throw new EbayError(404, "listing_unavailable");
+    }
     if (!response.ok) throw new EbayError(503, "category_provider_unavailable", response.status >= 500 || response.status === 408);
     return response.json();
   }
@@ -155,6 +158,11 @@ export function createEbayClient(clientId: string, secret: string, transport = f
         [identifier[1]]: identifier[2], ...pageOptions(50, offset), filter: deliveryFilter(market),
       });
       return browseRequest(market, "/item_summary/search?" + query, reserve);
+    },
+
+    async legacyDetails(market: Market, id: string, reserve: Reserve) {
+      if (!/^\d{9,15}$/.test(id)) throw new EbayError(400, "Invalid eBay item ID.");
+      return browseRequest(market, "/item/get_item_by_legacy_id?legacy_item_id=" + id, reserve);
     },
 
     async itemDetails(market: Market, itemId: string, reserve: Reserve) {
